@@ -2066,6 +2066,7 @@ window.ADMIN=ADMIN;
 <script src="/shared/arche_penta_period.js?v=2"></script>
 <script src="/shared/arche_toss_billing.js?v=1"></script>
 <script src="/shared/arche_parent_hub.js?v=4"></script>
+<script src="/shared/arche_selfstudy.js?v=1"></script>
 <script src="/shared/arche_school_parent.js?v=1"></script>
 <script src="/shared/arche_season_picker.js?v=12"></script>
 <script src="/shared/arche_cart.js?v=5"></script>
@@ -2776,6 +2777,18 @@ async function pvRenderDashboard(root, stu){
     { ic:'📢', title:'학원 소식·안내', desc:'소식지·시간표·새 강좌 안내를 확인하세요.', gated:false, count:notices.length,
       onOpen:function(){ pvOpenList('학원 소식·안내', notices); } }
   ];
+  // 독학관리 참여 지정된 자녀에게만: 보호자 동의 카드 추가
+  try{
+    if(window.sb && window.openSelfStudyConsent){
+      var _ssp=await sb.from('selfstudy_participants').select('id,active,ended_at').eq('student_id',stu.id).limit(1);
+      var _p=_ssp.data&&_ssp.data[0];
+      if(_p&&_p.active&&!_p.ended_at){
+        var _ssc=await sb.from('selfstudy_consents').select('kind').eq('participant_id',_p.id);
+        var _gd=(_ssc.data||[]).some(function(x){return x.kind==='guardian';});
+        cards.unshift({ ic:'📚', title:'독학관리 참여 동의', desc:_gd?'보호자 동의가 완료되었습니다. 동의 내용을 다시 확인할 수 있습니다.':'자녀가 독학관리에 참여하려면 보호자 동의가 필요합니다.', gated:false, count:0, onOpen:function(){ openSelfStudyConsent(stu); } });
+      }
+    }
+  }catch(e){}
   grid.innerHTML='';
   cards.forEach(function(c){
     var card=document.createElement('div'); card.className='pv-card';
