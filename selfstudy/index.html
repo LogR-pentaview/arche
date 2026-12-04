@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아르케 · 독학관리</title>
+<meta name="theme-color" content="#1F2A44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="독학관리">
+<link rel="manifest" href="/selfstudy/manifest.json">
+<link rel="apple-touch-icon" href="/icon192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root{ --navy:#1F2A44; --teal:#0B7A6B; --bg:#f2f4f6; --line:#e5e8eb; --ink:#191f28; --mute:#8b95a1; --risk:#f04452; --blue:#3182f6; }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; min-height:100%; }
+  body{ font-family:'Pretendard Variable',Pretendard,'Noto Sans KR',-apple-system,sans-serif; background:var(--bg); color:var(--ink); letter-spacing:-.01em; -webkit-font-smoothing:antialiased; }
+  #login{ min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .lcard{ width:100%; max-width:400px; background:#fff; border-radius:24px; padding:32px 28px; box-shadow:0 4px 24px rgba(25,31,40,.08); }
+  .brand{ display:flex; align-items:center; gap:12px; margin-bottom:6px; }
+  .mark{ width:44px; height:44px; border-radius:14px; background:var(--navy); color:#fff; font-weight:800; font-size:22px; display:flex; align-items:center; justify-content:center; }
+  .bt{ font-size:22px; font-weight:800; } .bs{ font-size:12px; color:var(--mute); margin-top:2px; }
+  .lcard input{ width:100%; margin-top:10px; padding:13px 15px; background:#f4f6f8; border:1.5px solid transparent; border-radius:13px; font:inherit; font-size:14px; }
+  .lcard input:focus{ outline:none; border-color:var(--teal); background:#fff; }
+  .lmsg{ min-height:18px; font-size:12px; color:var(--risk); margin:8px 0; }
+  .lbtn{ width:100%; padding:14px; background:var(--navy); color:#fff; border:0; border-radius:13px; font:inherit; font-weight:700; font-size:14.5px; cursor:pointer; }
+  .lbtn:disabled{ opacity:.6; }
+  .lhint{ font-size:11.5px; color:var(--mute); text-align:center; margin-top:14px; line-height:1.7; }
+  .lhint a{ color:var(--teal); font-weight:700; text-decoration:none; }
+  #app{ display:none; min-height:100vh; flex-direction:column; }
+  .top{ background:var(--navy); color:#fff; padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:10; }
+  .top b{ font-size:15px; } .top small{ display:block; opacity:.7; font-size:11.5px; margin-top:1px; }
+  .top button{ background:rgba(255,255,255,.14); color:#fff; border:0; border-radius:8px; padding:6px 11px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  main{ flex:1; padding:14px 14px 90px; max-width:880px; width:100%; margin:0 auto; }
+  .bar{ position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); display:flex; padding-bottom:env(safe-area-inset-bottom); z-index:10; }
+  .bar button{ flex:1; border:0; background:transparent; padding:11px 4px 10px; font:inherit; font-size:12px; font-weight:700; color:var(--mute); cursor:pointer; }
+  .bar button .ic{ display:block; font-size:19px; margin-bottom:1px; }
+  .bar button.on{ color:var(--teal); }
+  .notice{ background:#fff7e0; border:1px solid #f5c451; color:#7a4b00; border-radius:12px; padding:10px 13px; font-size:12.5px; margin-bottom:10px; line-height:1.6; }
+  .pane{ display:none; } .pane.on{ display:block; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="lcard">
+    <div class="brand"><div class="mark">A</div><div><div class="bt">독학관리</div><div class="bs">아르케 학생 앱</div></div></div>
+    <input id="lid" type="text" placeholder="학생 아이디" autocomplete="username" autocapitalize="off">
+    <input id="lpw" type="password" placeholder="비밀번호" autocomplete="current-password">
+    <div id="lmsg" class="lmsg"></div>
+    <button id="lbtn" class="lbtn">로그인</button>
+    <div class="lhint">학원에서 받은 학생 아이디로 로그인하세요.<br>원장·강사는 <a href="/academy/">학원 앱</a>, 학부모는 <a href="/parent/">학부모 앱</a>에서 이용합니다.</div>
+  </div>
+</div>
+
+<div id="app">
+  <div class="top"><div><b id="who">학생</b><small id="sub">독학 관리</small></div><button id="logout">로그아웃</button></div>
+  <main>
+    <div id="mustchg" class="notice" style="display:none">임시 비밀번호를 사용 중입니다. <a href="/academy/" style="color:#7a4b00;font-weight:800">학원 앱</a>에 로그인해 [설정]에서 비밀번호를 변경해 주세요.</div>
+    <div class="pane on" id="p-ask"></div>
+    <div class="pane" id="p-plan"></div>
+  </main>
+  <div class="bar">
+    <button class="on" data-t="ask"><span class="ic">💬</span>질문하기</button>
+    <button data-t="plan"><span class="ic">🗓️</span>학습 계획</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/shared/config.js"></script>
+<script src="/shared/supabase.js"></script>
+<script src="/shared/auth.js?v=2"></script>
+<script src="/shared/arche_studyplan.js?v=1"></script>
+<script src="/shared/arche_selfstudy.js?v=1"></script>
+<script>
+(function(){
+  var STU_DOMAIN='stu.penta-view.com';
+  function $(id){ return document.getElementById(id); }
+  function setMsg(t){ $('lmsg').textContent=t||''; }
+  function toEmail(v){ v=(v||'').trim(); if(v.indexOf('@')>0) return v; return v.toLowerCase()+'@'+STU_DOMAIN; }
+  var mounted={};
+
+  async function enter(session){
+    try{ window._myUid=session.user.id; }catch(e){}
+    var r=await sb.from('students').select('*').limit(1);
+    var me=r.data&&r.data[0];
+    if(!me){
+      await sb.auth.signOut();
+      $('login').style.display='flex'; $('app').style.display='none';
+      setMsg('학생 계정이 아닙니다. 원장·강사는 학원 앱, 학부모는 학부모 앱을 이용해 주세요.');
+      $('lbtn').disabled=false; return;
+    }
+    window._role='stu'; window._activeStudent=me; window._acadId=me.academy_id;
+    $('who').textContent=(me.name||'학생')+' 학생'; $('sub').textContent='독학 관리'+(me.grade?' · '+me.grade:'');
+    try{ var sa=await sb.from('student_accounts').select('must_change').eq('auth_uid',session.user.id).limit(1); if(sa.data&&sa.data[0]&&sa.data[0].must_change) $('mustchg').style.display='block'; }catch(e){}
+    $('login').style.display='none'; $('app').style.display='flex';
+    show('ask');
+  }
+  function show(t){
+    document.querySelectorAll('.bar button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-t')===t); });
+    document.querySelectorAll('.pane').forEach(function(p){ p.classList.toggle('on',p.id==='p-'+t); });
+    if(t==='ask' && window.mountSelfStudy) window.mountSelfStudy($('p-ask'));
+    if(t==='plan' && window.mountStudyPlanner) window.mountStudyPlanner($('p-plan'));
+  }
+  document.querySelectorAll('.bar button').forEach(function(b){ b.onclick=function(){ show(b.getAttribute('data-t')); }; });
+
+  async function login(){
+    var id=$('lid').value, pw=$('lpw').value;
+    if(!id||!pw){ setMsg('아이디와 비밀번호를 입력하세요.'); return; }
+    $('lbtn').disabled=true; setMsg('로그인 중…');
+    try{
+      var session=await signIn(toEmail(id),pw);
+      try{ await sb.rpc('record_login'); }catch(e){}
+      await enter(session);
+    }catch(e){ $('lbtn').disabled=false; setMsg('로그인 실패: '+((e&&e.message)||e)); }
+  }
+  $('lbtn').onclick=login;
+  $('lpw').addEventListener('keydown',function(e){ if(e.key==='Enter') login(); });
+  $('logout').onclick=async function(){ try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
+
+  (async function(){
+    try{ var s=await getSession(); if(s) await enter(s); }catch(e){}
+  })();
+})();
+</script>
+<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){});});}</script>
+<script src="/shared/pwa-install.js" data-manifest="/selfstudy/manifest.json" defer></script>
+</body>
+</html>
