@@ -12,6 +12,9 @@
 (function () {
   'use strict';
   var SUBJ = ['국어', '수학', '영어', '과학', '사회', '기타'];
+  var STATE = { focus: ['학습 중', 'ok'], distracted: ['이탈 의심', 'no'], drowsy: ['졸음 의심', 'no'], away: ['자리 비움·휴식', 'gr'] };
+  function fmtDur(sec) { sec = Math.max(0, sec | 0); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + '시간 ' + m + '분' : m + '분'; }
+  function fmtClock(sec) { sec = Math.max(0, sec | 0); function z(n) { return (n < 10 ? '0' : '') + n; } return z(Math.floor(sec / 3600)) + ':' + z(Math.floor(sec % 3600 / 60)) + ':' + z(sec % 60); }
   var BUCKET = 'selfstudy-media';
   var POLICY = 'v1';
   var S = { host: null, busy: false, mode: 'text', pend: [], pen: null, tab: 'ask', subj: '수학',
@@ -186,7 +189,8 @@
     }
     var qr = await sbc().from('selfstudy_questions').select('*').eq('student_id', stu.id).order('created_at', { ascending: false }).limit(200);
     S.qs = qr.data || [];
-    o += '<div class="tabs"><button class="tab' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">질문하기</button><button class="tab' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
+    o += '<div class="tabs"><button class="tab' + (S.tab === 'study' ? ' on' : '') + '" onclick="SS.tab(\'study\')">자습 시작</button><button class="tab' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">질문하기</button><button class="tab' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
+    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-study"></div></div>'; await studyInit(); return; }
     if (S.tab === 'ask') {
       o += '<div class="card"><div class="h3">감독 선생님께 질문</div><div class="tabs">' + SUBJ.map(function (s) { return '<button class="tab' + (S.subj === s ? ' on' : '') + '" onclick="SS.subj(\'' + s + '\')">' + s + '</button>'; }).join('') + '</div>'
         + '<input type="text" id="ss-title" maxlength="100" placeholder="질문 제목 (예: 이차함수 최대최소 3번)" style="margin-top:8px">' + composer('ss-comp', '어떤 부분이 막혔는지 적어주세요')
@@ -221,6 +225,7 @@
     var part = S.parts.filter(function (p) { return p.id === S.selPart; })[0];
     var o = '<div class="ss"><div class="hint" style="font-weight:800;letter-spacing:1px;color:#1b64da">SELF STUDY · SUPERVISOR</div><div style="font-size:22px;font-weight:800;margin:2px 0 4px">독학 관리 — 질문·답변</div>'
       + '<div class="row rowb"><div style="color:#4e5968;font-size:13px">참여 학생의 질문에 답변하고, 과목별 질문 현황을 확인합니다.</div><div class="row"><button class="btn sm" onclick="SS.reload()">↻ 새로고침</button>' + (isAdmin() ? '<button class="btn sm pri" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div></div>';
+    o += '<div id="ss-live"></div>';
     if (isAdmin()) o += purgePanel();
     o += '<div class="grid"><div>';
     if (!S.parts.length) o += '<div class="empty">참여 학생이 없습니다.' + (isAdmin() ? '<br>[+ 참여 학생 지정]으로 시작하세요.' : '') + '</div>';
@@ -256,7 +261,7 @@
         o += '</div>';
       }
     }
-    o += '</div></div></div>'; h.innerHTML = o; if (S.qs.length && document.getElementById('ss-comp')) setupComposer();
+    o += '</div></div></div>'; h.innerHTML = o; startLive(); if (S.qs.length && document.getElementById('ss-comp')) setupComposer();
   }
 
   /* ----------------------------- 파기 관리 (원장·매니저) ----------------------------- */
@@ -273,6 +278,74 @@
     return o;
   }
 
+
+  /* ----------------------------- 자습 세션 (학생) ----------------------------- */
+  var ST = { sid: null, state: 'focus', t0: 0, tick: null, beat: null, hidden: false, manualAway: false, cam: null, camOn: false, camState: 'focus', camMsg: '' };
+  function camStop() { if (ST.cam) { try { ST.cam.stop(); } catch (e) {} } ST.cam = null; ST.camOn = false; ST.camState = 'focus'; ST.camMsg = ''; }
+  function studyStopTimers() { if (ST.tick) clearInterval(ST.tick); if (ST.beat) clearInterval(ST.beat); ST.tick = ST.beat = null; document.removeEventListener('visibilitychange', onVis); }
+  function curState() { return ST.manualAway ? 'away' : (ST.hidden ? 'distracted' : (ST.camOn ? ST.camState : 'focus')); }
+  function onVis() { ST.hidden = document.hidden; if (ST.sid) sendBeat(); paintStudy(); }
+  async function sendBeat() {
+    if (!ST.sid) return; var st = curState(); ST.state = st;
+    var r = await sbc().rpc('ss_beat', { p_session: ST.sid, p_state: st, p_source: ST.camOn ? 'tab_cam' : 'manual' });
+    if (r.error) { var el = document.getElementById('ss-sterr'); if (el) el.textContent = '연결이 불안정해요. 잠시 후 다시 시도합니다.'; } else { var el2 = document.getElementById('ss-sterr'); if (el2) el2.textContent = ''; }
+  }
+  function paintStudy() {
+    var box = document.getElementById('ss-study'); if (!box) return;
+    var info = STATE[ST.state] || STATE.focus;
+    if (!ST.sid) {
+      box.innerHTML = '<div class="card"><div class="h3">자습 시작</div><div style="margin-top:8px;font-size:13px;color:#4e5968;line-height:1.7">자습을 시작하면 <b>자습 시간</b>과 <b>학습 상태</b>가 감독 선생님께 공유돼요.<br>· 이 화면을 켜 둔 채 공부하세요. 다른 앱·화면으로 이동하면 <b>이탈 의심</b>으로 기록돼요.<br>· 자리를 비울 땐 [휴식]을 눌러 주세요.<br>· 카메라·영상은 사용하지 않아요.</div>'
+        + '<div style="margin-top:14px"><button class="btn pri" onclick="SS.studyStart()">자습 시작</button></div></div>'; return;
+    }
+    box.innerHTML = '<div class="card" style="text-align:center"><div class="hint">자습 시간</div><div id="ss-clock" style="font-size:40px;font-weight:800;letter-spacing:1px;margin:4px 0">' + fmtClock((Date.now() - ST.t0) / 1000) + '</div>'
+      + '<span class="chip ' + info[1] + '">' + info[0] + '</span><div id="ss-sterr" class="hint" style="color:#f04452;min-height:16px;margin-top:6px"></div>'
+      + '<div class="row" style="justify-content:center;margin-top:10px;gap:10px"><button class="btn" onclick="SS.studyAway()">' + (ST.manualAway ? '▶ 공부 계속' : '☕ 휴식·자리 비움') + '</button><button class="btn pri" onclick="SS.studyEnd()">자습 종료</button></div>'
+      + '<div style="margin-top:14px;border-top:1px solid #eef1f4;padding-top:12px"><button class="btn sm" onclick="SS.camToggle()">' + (ST.camOn ? '📷 카메라 자동 판정 끄기' : '📷 카메라 자동 판정 켜기') + '</button>'
+      + '<div class="hint" style="margin-top:6px;line-height:1.6">' + (ST.camOn ? '내 기기 안에서만 분석하고 <b>영상은 저장·전송되지 않아요.</b> 판정 결과(학습 중·졸음 의심 등)만 선생님께 공유돼요.' + (ST.camMsg ? '<br>' + esc(ST.camMsg) : '') : '켜면 졸음·자리 비움을 자동으로 기록해요. (선택 · 영상은 저장되지 않아요)') + '</div>'
+      + '<video id="ss-cam" playsinline muted style="' + (ST.camOn ? '' : 'display:none;') + 'width:120px;border-radius:10px;margin-top:8px;transform:scaleX(-1)"></video></div></div>';
+    var cv = document.getElementById('ss-cam'); if (cv && ST.cam && ST.cam.stream) { cv.srcObject = ST.cam.stream; cv.muted = true; var pp = cv.play(); if (pp && pp.catch) pp.catch(function () {}); }
+  }
+  function paintStudyKeepCam() {
+    paintStudy();
+  }
+  async function studyInit() {
+    studyStopTimers(); var box = document.getElementById('ss-study'); if (!box) return;
+    var r = await sbc().from('selfstudy_sessions').select('*').is('ended_at', null).order('started_at', { ascending: false }).limit(1); var cur = r.data && r.data[0];
+    if (cur && Date.now() - new Date(cur.last_beat_at).getTime() <= 120000) { ST.sid = cur.id; ST.t0 = new Date(cur.started_at).getTime(); ST.manualAway = cur.cur_state === 'away'; ST.hidden = document.hidden; ST.state = curState(); }
+    else { ST.sid = null; camStop(); }
+    paintStudy();
+    var td = await sbc().from('selfstudy_state_log').select('state,t_start,t_end').gte('t_start', new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+    var f = 0, tot = 0; (td.data || []).forEach(function (l) { var d = (new Date(l.t_end) - new Date(l.t_start)) / 1000; tot += d; if (l.state === 'focus') f += d; });
+    box.insertAdjacentHTML('beforeend', '<div class="card"><div class="h3">오늘의 기록</div><div class="row" style="margin-top:8px;gap:8px"><span class="chip ok">순공 ' + fmtDur(f) + '</span><span class="chip gr">전체 자습 ' + fmtDur(tot) + '</span></div><div class="hint" style="margin-top:6px">순공시간은 \'학습 중\'으로 기록된 시간만 더해요.</div></div>');
+    if (ST.sid) startTimers();
+  }
+  function startTimers() {
+    studyStopTimers(); document.addEventListener('visibilitychange', onVis);
+    ST.tick = setInterval(function () { var c = document.getElementById('ss-clock'); if (c) c.textContent = fmtClock((Date.now() - ST.t0) / 1000); }, 1000);
+    ST.beat = setInterval(sendBeat, 30000);
+  }
+
+  /* ----------------------------- 실시간 현황 (감독자) ----------------------------- */
+  var LV = { timer: null };
+  function stopLive() { if (LV.timer) clearInterval(LV.timer); LV.timer = null; }
+  async function paintLive() {
+    var box = document.getElementById('ss-live'); if (!box) { stopLive(); return; }
+    var r = await sbc().rpc('ss_live'); if (r.error) { box.innerHTML = ''; return; }
+    var rows = r.data || [];
+    var on = rows.filter(function (x) { return x.online; });
+    var o = '<div class="card"><div class="row rowb"><div class="h3">실시간 자습 현황 <span class="hint" style="font-weight:600">· 자습 중 ' + on.length + '명 / 참여 ' + rows.length + '명 · 30초마다 갱신</span></div></div>';
+    if (!rows.length) o += '<div class="hint" style="margin-top:8px">참여 학생이 없습니다.</div>';
+    else o += '<div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">' + rows.map(function (x) {
+      var st = x.online ? (STATE[x.cur_state] || STATE.focus) : ['자습 안 함', 'gr'];
+      var warn = x.online && x.cur_state !== 'focus';
+      return '<div style="border:1.5px solid ' + (warn ? '#f5c451' : '#e5e8eb') + ';border-radius:12px;padding:10px;background:' + (warn ? '#fffaf0' : '#fff') + '"><div class="row rowb"><b>' + esc(x.name) + '</b><span class="chip ' + st[1] + '">' + st[0] + '</span></div>'
+        + '<div class="hint" style="margin-top:6px">' + (x.online ? '진행 ' + fmtDur(x.session_sec) + ' · ' : '') + '오늘 순공 <b>' + fmtDur(x.focus_sec_today) + '</b></div>'
+        + (x.distracted_sec_today + x.drowsy_sec_today > 0 ? '<div class="hint">이탈 의심 ' + fmtDur(x.distracted_sec_today) + (x.drowsy_sec_today ? ' · 졸음 의심 ' + fmtDur(x.drowsy_sec_today) : '') + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    box.innerHTML = o + '<div class="hint" style="margin-top:8px">※ 상태는 학생 화면 사용 기준의 참고 지표이며, 집중도를 단정하지 않습니다.</div></div>';
+  }
+  function startLive() { stopLive(); paintLive(); LV.timer = setInterval(paintLive, 30000); }
+
   /* ----------------------------- 렌더 진입 ----------------------------- */
   async function render() {
     if (!S.host || S.busy) return; S.busy = true;
@@ -288,6 +361,28 @@
   /* ----------------------------- 동작 ----------------------------- */
   var SS = {
     reload: function () { render(); },
+    studyStart: async function () {
+      var r = await sbc().rpc('ss_session_start', { p_source: 'manual' }); if (r.error) { fail(r); return; }
+      ST.sid = r.data; ST.t0 = Date.now(); ST.manualAway = false; ST.hidden = document.hidden; ST.state = curState(); paintStudy(); startTimers(); sendBeat();
+    },
+    camToggle: async function () {
+      if (ST.camOn) { camStop(); paintStudy(); await sendBeat(); return; }
+      if (!window.SSCam) { alert('카메라 판정 모듈을 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+      ST.camOn = true; ST.camMsg = '카메라를 준비하는 중…'; paintStudy();
+      try {
+        var v = document.getElementById('ss-cam');
+        ST.cam = await SSCam.start(v, function (st, info) {
+          var prev = ST.camState; ST.camState = st; ST.camMsg = info.calibrating ? '기준 자세를 맞추는 중이에요(약 10초). 평소처럼 공부해 주세요.' : '';
+          if (prev !== st) { ST.state = curState(); paintStudyKeepCam(); sendBeat(); }
+        });
+        ST.camMsg = '기준 자세를 맞추는 중이에요(약 10초). 평소처럼 공부해 주세요.'; paintStudyKeepCam();
+      } catch (e) { camStop(); paintStudy(); alert('카메라를 켤 수 없어요. 브라우저의 카메라 권한을 확인해 주세요.'); }
+    },
+    studyAway: async function () { ST.manualAway = !ST.manualAway; ST.state = curState(); paintStudy(); await sendBeat(); },
+    studyEnd: async function () {
+      if (!confirm('자습을 종료할까요?')) return; var sid = ST.sid; studyStopTimers(); camStop(); ST.sid = null;
+      await sbc().rpc('ss_session_end', { p_session: sid }); toast('자습을 종료했어요'); render();
+    },
     tab: function (t) { S.tab = t; S.selQ = null; resetComposer(); render(); },
     subj: function (s) { S.subj = s; var t = document.getElementById('ss-title'), b = document.getElementById('ss-body'); var tv = t && t.value, bv = b && b.value; render().then(function () { if (t) document.getElementById('ss-title').value = tv || ''; if (b) document.getElementById('ss-body').value = bv || ''; }); },
     setMode: function (m) { var b = document.getElementById('ss-body'), bv = b && b.value, t = document.getElementById('ss-title'), tv = t && t.value; S.mode = m; render().then(function () { var b2 = document.getElementById('ss-body'); if (b2) b2.value = bv || ''; var t2 = document.getElementById('ss-title'); if (t2) t2.value = tv || ''; }); },
@@ -412,7 +507,7 @@
   /* ----------------------------- 마운트 ----------------------------- */
   window.SS = SS;
   window.mountSelfStudy = function (host) {
-    if (!host) return; css(); S.host = host; S.busy = false; S.selQ = null; S.tab = 'ask'; S.mode = 'text'; resetComposer();
+    if (!host) return; css(); S.host = host; S.busy = false; S.selQ = null; S.tab = isStu() ? 'study' : 'ask'; stopLive(); studyStopTimers(); S.mode = 'text'; resetComposer();
     if (!sbc()) { host.innerHTML = '<div class="ss"><div class="empty">DB 연결 전입니다. 새로고침 해주세요.</div></div>'; return; }
     host.innerHTML = '<div class="ss"><div class="hint" style="padding:14px">불러오는 중…</div></div>'; render();
   };
