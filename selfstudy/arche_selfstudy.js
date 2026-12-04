@@ -1,0 +1,493 @@
+/* ============================================================================
+ * arche_selfstudy.js · 독학관리 1단계 (참여 지정·동의·질문 루프)
+ * ----------------------------------------------------------------------------
+ * 의존 전역: window.sb, window._acadId, window._myUid, window._role('stu'|'parent'|…),
+ *            window._activeStudent, window._isOwner, window._myRole, window._canManage
+ * DB: selfstudy_participants / selfstudy_consents / selfstudy_questions / selfstudy_messages
+ *     + RPC ss_give_consent, sp_mentor_candidates(재사용) / 저장소 selfstudy-media(비공개)
+ * 제공: window.mountSelfStudy(host)  — 학생/감독자(원장·매니저·강사) 자동 분기
+ *       window.openSelfStudyConsent(stu) — 학부모 앱에서 보호자 동의 창 열기
+ * 규칙: 동의(보호자+학생) 완료 전에는 질문 기능 잠금. 파기는 원장·매니저가 시기를 보고 직접 실행(권장: 퇴원 후 15일).
+ * ==========================================================================*/
+(function () {
+  'use strict';
+  var SUBJ = ['국어', '수학', '영어', '과학', '사회', '기타'];
+  var STATE = { focus: ['학습 중', 'ok'], distracted: ['이탈 의심', 'no'], drowsy: ['졸음 의심', 'no'], away: ['자리 비움·휴식', 'gr'] };
+  function fmtDur(sec) { sec = Math.max(0, sec | 0); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + '시간 ' + m + '분' : m + '분'; }
+  function fmtClock(sec) { sec = Math.max(0, sec | 0); function z(n) { return (n < 10 ? '0' : '') + n; } return z(Math.floor(sec / 3600)) + ':' + z(Math.floor(sec % 3600 / 60)) + ':' + z(sec % 60); }
+  var BUCKET = 'selfstudy-media';
+  var POLICY = 'v1';
+  var S = { host: null, busy: false, mode: 'text', pend: [], pen: null, tab: 'ask', subj: '수학',
+            parts: [], cons: {}, hasParent: {}, qs: [], cands: [], selPart: null, selQ: null, subjFilter: '', msgs: [], me: null };
+
+  function esc(s) { return (s == null ? '' : String(s)).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function sbc() { return window.sb; }
+  function isStu() { return window._role === 'stu'; }
+  function isAdmin() { return window._isOwner === true || window._myRole === 'manager' || window._canManage === true; }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function fdt(t) { var d = new Date(t); if (isNaN(d)) return ''; return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function uuid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); }
+  function toast(t) {
+    var e = document.getElementById('ss-toast'); if (!e) { e = document.createElement('div'); e.id = 'ss-toast'; e.className = 'ss-toast'; document.body.appendChild(e); }
+    e.textContent = t; e.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(function () { e.classList.remove('show'); }, 2000);
+  }
+  function fail(r, fb) { var m = (r && r.error && (r.error.message || r.error)) || fb || '처리하지 못했습니다.'; alert(m); }
+  async function myUid() {
+    if (window._myUid) return window._myUid;
+    var u = await sbc().auth.getUser(); return u && u.data && u.data.user ? u.data.user.id : null;
+  }
+  function purgeDate(wd) { if (!wd) return ''; var d = new Date(wd + 'T00:00:00'); d.setDate(d.getDate() + 15); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+  /* ----------------------------- 스타일 ----------------------------- */
+  function css() {
+    if (document.getElementById('ss-css')) return;
+    var s = document.createElement('style'); s.id = 'ss-css';
+    s.textContent = [
+      '.ss{font-size:14px;line-height:1.5;color:#191f28}.ss *{box-sizing:border-box}.ss button{font-family:inherit;cursor:pointer}',
+      '.ss .card{background:#fff;border:1px solid #e5e8eb;border-radius:14px;padding:16px;margin-top:12px}',
+      '.ss .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.ss .rowb{justify-content:space-between}',
+      '.ss .h3{font-size:15px;font-weight:800;margin:0}.ss .hint{font-size:12px;color:#8b95a1}',
+      '.ss .chip{display:inline-flex;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:99px;white-space:nowrap}',
+      '.ss .ok{background:#e6f6ec;color:#12a150}.ss .no{background:#fff1e6;color:#e8590c}.ss .gr{background:#eef0f3;color:#4e5968}.ss .bl{background:#e8f1ff;color:#1b64da}',
+      '.ss .btn{border:1px solid #e5e8eb;background:#fff;color:#191f28;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:700}',
+      '.ss .btn:hover{background:#f7f9fc}.ss .btn.pri{background:#1b64da;border-color:#1b64da;color:#fff}.ss .btn.sm{padding:4px 10px;font-size:12px}.ss .btn[disabled]{opacity:.5;cursor:not-allowed}',
+      '.ss .alert{background:#e8f1ff;border:1px solid #b9d3ff;color:#174a9c;border-radius:12px;padding:11px 14px;margin-top:12px;font-size:13px}',
+      '.ss .alert.w{background:#fff1e6;border-color:#ffc9a3;color:#8f3a05}',
+      '.ss .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}',
+      '.ss .tab{border:1.5px solid #e5e8eb;background:#fff;border-radius:99px;padding:5px 13px;font-size:12.5px;font-weight:700}.ss .tab.on{border-color:#1b64da;background:#e8f1ff;color:#1b64da}',
+      '.ss input[type=text],.ss select,.ss textarea{width:100%;border:1px solid #e5e8eb;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;background:#fff}',
+      '.ss textarea{resize:vertical;min-height:80px}',
+      '.ss .grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;margin-top:12px}',
+      '.ss .si{border:1.5px solid #e5e8eb;background:#fff;border-radius:12px;padding:10px 12px;text-align:left;width:100%;margin-top:8px}.ss .si.on{border-color:#1b64da;background:#f3f8ff}',
+      '.ss .nm{font-weight:800;display:flex;justify-content:space-between;gap:6px}.ss .mt{font-size:11.5px;color:#8b95a1;margin-top:2px}',
+      '.ss .badge{background:#e03131;color:#fff;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:99px}',
+      '.ss .q{border:1px solid #e5e8eb;border-radius:12px;padding:10px 12px;margin-top:8px;cursor:pointer;background:#fff}.ss .q.on{border-color:#1b64da;background:#f3f8ff}',
+      '.ss .thread{display:flex;flex-direction:column;gap:8px;max-height:360px;overflow:auto;margin-top:10px}',
+      '.ss .msg{max-width:88%;padding:8px 11px;border-radius:12px;font-size:13px;white-space:pre-wrap;word-break:break-word}',
+      '.ss .msg.student{background:#e8f1ff;align-self:flex-start}.ss .msg.supervisor{background:#fff3d6;align-self:flex-end}',
+      '.ss .msg .n{font-size:10.5px;font-weight:800;opacity:.7}.ss .msg img{max-width:100%;border-radius:8px;margin-top:6px;display:block}',
+      '.ss canvas{width:100%;height:220px;border:1.5px dashed #c8d0da;border-radius:10px;background:#fff;touch-action:none}',
+      '.ss .thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.ss .thumbs div{position:relative}.ss .thumbs img{height:64px;border-radius:8px;border:1px solid #e5e8eb}',
+      '.ss .thumbs button{position:absolute;top:-6px;right:-6px;border:0;background:#e03131;color:#fff;border-radius:99px;width:18px;height:18px;font-size:11px;line-height:1}',
+      '.ss .empty{border:1.5px dashed #d5dae1;border-radius:14px;padding:30px 20px;text-align:center;background:#fff;margin-top:12px;color:#4e5968}',
+      '.ss-ov{position:fixed;inset:0;background:rgba(15,20,30,.45);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}',
+      '.ss-ov .box{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:460px;max-height:88vh;overflow:auto;font-size:14px}',
+      '.ss-ov .box h3{font-size:16px;font-weight:800;margin:0 0 10px}.ss-ov .box label{display:block;font-size:12px;font-weight:700;color:#4e5968;margin:10px 0 4px}',
+      '.ss-ov .box input,.ss-ov .box select{width:100%;border:1px solid #e5e8eb;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px}',
+      '.ss-ov .lst{border:1px solid #e5e8eb;border-radius:10px;max-height:200px;overflow:auto;margin-top:6px}.ss-ov .lst div{padding:8px 11px;border-bottom:1px solid #f1f3f5;cursor:pointer;font-size:13px}.ss-ov .lst div.on{background:#e8f1ff;font-weight:800}',
+      '.ss-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#191f28;color:#fff;padding:10px 18px;border-radius:99px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:4000}.ss-toast.show{opacity:1}',
+      '@media(max-width:900px){.ss .grid{grid-template-columns:1fr}}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  /* ----------------------------- 첨부(손글씨·이미지) ----------------------------- */
+  function canvasToBlob(c, type, q) { return new Promise(function (res) { c.toBlob(res, type, q); }); }
+  async function shrinkImage(file) {
+    var url = URL.createObjectURL(file);
+    try {
+      var img = await new Promise(function (res, rej) { var i = new Image(); i.onload = function () { res(i); }; i.onerror = rej; i.src = url; });
+      var max = 1600, sc = Math.min(1, max / Math.max(img.width, img.height));
+      var c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await canvasToBlob(c, 'image/jpeg', 0.85);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function addImageFile(f) {
+    if (!f || !/^image\//.test(f.type)) return;
+    if (S.pend.length >= 4) { toast('첨부는 최대 4장입니다'); return; }
+    var b = await shrinkImage(f); if (!b) return;
+    S.pend.push({ blob: b, kind: 'image', ext: 'jpg', type: 'image/jpeg', url: URL.createObjectURL(b) }); paintThumbs();
+  }
+  function paintThumbs() {
+    var t = document.getElementById('ss-thumbs'); if (!t) return;
+    t.innerHTML = S.pend.map(function (p, i) { return '<div><img src="' + p.url + '"><button onclick="SS.rmPend(' + i + ')">×</button></div>'; }).join('');
+  }
+  function initPad() {
+    var c = document.getElementById('ss-pad'); if (!c) return;
+    var r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    c.width = Math.max(300, r.width) * dpr; c.height = 220 * dpr;
+    var x = c.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.5; x.lineCap = 'round'; x.strokeStyle = '#111'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    var down = false, drew = false;
+    function pos(e) { var b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+    c.onpointerdown = function (e) { down = true; c.setPointerCapture(e.pointerId); var p = pos(e); x.beginPath(); x.moveTo(p[0], p[1]); e.preventDefault(); };
+    c.onpointermove = function (e) { if (!down) return; var p = pos(e); x.lineWidth = e.pressure && e.pointerType === 'pen' ? 1.5 + e.pressure * 3 : 2.5; x.lineTo(p[0], p[1]); x.stroke(); drew = true; e.preventDefault(); };
+    c.onpointerup = c.onpointercancel = function () { down = false; };
+    S.pen = { canvas: c, ctx: x, drew: function () { return drew; }, clear: function () { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); drew = false; } };
+  }
+  async function collectAttachments() {
+    var list = S.pend.slice();
+    if (S.mode === 'handwriting' && S.pen && S.pen.drew()) {
+      var b = await canvasToBlob(S.pen.canvas, 'image/png'); list.push({ blob: b, kind: 'handwriting', ext: 'png', type: 'image/png' });
+    }
+    return list;
+  }
+  async function uploadAll(list, aid, sid, qid) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i], path = aid + '/' + sid + '/' + qid + '/' + uuid() + '.' + p.ext;
+      var r = await sbc().storage.from(BUCKET).upload(path, p.blob, { contentType: p.type, upsert: false });
+      if (r.error) throw r.error;
+      out.push({ path: path, kind: p.kind });
+    }
+    return out;
+  }
+  async function signed(path) {
+    var r = await sbc().storage.from(BUCKET).createSignedUrl(path, 3600); return r && r.data ? r.data.signedUrl : '';
+  }
+  async function attHTML(atts) {
+    if (!atts || !atts.length) return '';
+    var urls = await Promise.all(atts.map(function (a) { return signed(a.path); }));
+    return urls.map(function (u) { return u ? '<img src="' + esc(u) + '" onclick="window.open(this.src)">' : ''; }).join('');
+  }
+
+  /* ----------------------------- 입력창(공통) ----------------------------- */
+  function composer(id, ph) {
+    return '<div id="' + id + '"><div class="tabs">'
+      + [['text', '글'], ['handwriting', '손글씨'], ['image', '사진·붙여넣기']].map(function (m) { return '<button class="tab' + (S.mode === m[0] ? ' on' : '') + '" onclick="SS.setMode(\'' + m[0] + '\')">' + m[1] + '</button>'; }).join('') + '</div>'
+      + '<textarea id="ss-body" maxlength="2000" placeholder="' + esc(ph) + '" style="margin-top:8px"></textarea>'
+      + (S.mode === 'handwriting' ? '<canvas id="ss-pad" style="margin-top:8px"></canvas><div class="row" style="margin-top:6px"><button class="btn sm" onclick="SS.clearPad()">지우기</button><span class="hint">손가락·펜으로 쓰고 보내면 이미지로 전달돼요</span></div>' : '')
+      + (S.mode === 'image' ? '<div class="row" style="margin-top:8px"><input type="file" accept="image/*" multiple id="ss-file" onchange="SS.pickFiles(this)"><span class="hint">또는 이 화면에서 Ctrl+V(붙여넣기)</span></div>' : '')
+      + '<div class="thumbs" id="ss-thumbs"></div></div>';
+  }
+  function setupComposer() {
+    initPad(); paintThumbs();
+    S.host.onpaste = function (e) {
+      var it = e.clipboardData && e.clipboardData.items; if (!it) return;
+      for (var i = 0; i < it.length; i++) { if (it[i].type.indexOf('image') === 0) { addImageFile(it[i].getAsFile()); e.preventDefault(); } }
+    };
+  }
+  function resetComposer() { S.pend.forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); }); S.pend = []; }
+
+  /* ----------------------------- 메시지 스레드 ----------------------------- */
+  async function threadHTML(msgs) {
+    var parts = await Promise.all(msgs.map(async function (m) {
+      return '<div class="msg ' + m.sender_role + '"><div class="n">' + (m.sender_role === 'student' ? '학생' : '감독자') + ' · ' + fdt(m.created_at) + '</div>' + esc(m.body || '') + await attHTML(m.attachments) + '</div>';
+    }));
+    return '<div class="thread" id="ss-thr">' + (parts.join('') || '<div class="hint" style="text-align:center">아직 대화가 없습니다.</div>') + '</div>';
+  }
+  async function loadMsgs(qid) {
+    var r = await sbc().from('selfstudy_messages').select('*').eq('question_id', qid).order('created_at'); return r.data || [];
+  }
+
+  /* ----------------------------- 학생 화면 ----------------------------- */
+  async function renderStudent() {
+    var h = S.host, stu = window._activeStudent, o = '';
+    var pr = await sbc().from('selfstudy_participants').select('*').limit(1); var part = pr.data && pr.data[0];
+    o += '<div class="ss"><div class="hint" style="font-weight:800;letter-spacing:1px;color:#1b64da">SELF STUDY</div><div style="font-size:22px;font-weight:800;margin:2px 0 4px">독학 관리 · 질문하기</div>';
+    if (!part) { h.innerHTML = o + '<div class="empty">아직 독학관리 대상이 아니에요.<br><span class="hint">참여가 필요하면 학원에 문의해 주세요.</span></div></div>'; return; }
+    var cr = await sbc().from('selfstudy_consents').select('kind').eq('participant_id', part.id);
+    var k = {}; (cr.data || []).forEach(function (c) { k[c.kind] = 1; });
+    S.me = part;
+    if (!(k.guardian && k.student)) {
+      o += '<div class="card"><div class="h3">참여 동의</div><div style="margin-top:8px;font-size:13px;color:#4e5968">독학 관리는 질문·답변과 학습 상태 기록을 감독 선생님과 공유합니다. 영상은 저장하지 않으며, 수강 종료 후 약 15일이 지나면 학원 관리자가 관련 데이터를 파기합니다.</div>'
+        + '<div class="row" style="margin-top:12px"><span class="chip ' + (k.guardian ? 'ok' : 'no') + '">보호자 동의 ' + (k.guardian ? '완료' : '대기') + '</span><span class="chip ' + (k.student ? 'ok' : 'no') + '">학생 동의 ' + (k.student ? '완료' : '대기') + '</span></div>'
+        + (k.student ? '' : '<div style="margin-top:12px"><button class="btn pri" onclick="SS.consent(\'' + stu.id + '\')">동의합니다</button></div>')
+        + (k.guardian ? '' : '<div class="alert w">보호자 동의는 학부모 앱에서 진행됩니다. 보호자께 동의를 요청해 주세요. 동의가 완료되면 질문하기가 열려요.</div>')
+        + '</div></div>';
+      h.innerHTML = o; return;
+    }
+    var qr = await sbc().from('selfstudy_questions').select('*').eq('student_id', stu.id).order('created_at', { ascending: false }).limit(200);
+    S.qs = qr.data || [];
+    o += '<div class="tabs"><button class="tab' + (S.tab === 'study' ? ' on' : '') + '" onclick="SS.tab(\'study\')">자습 시작</button><button class="tab' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">질문하기</button><button class="tab' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
+    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-study"></div></div>'; await studyInit(); return; }
+    if (S.tab === 'ask') {
+      o += '<div class="card"><div class="h3">감독 선생님께 질문</div><div class="tabs">' + SUBJ.map(function (s) { return '<button class="tab' + (S.subj === s ? ' on' : '') + '" onclick="SS.subj(\'' + s + '\')">' + s + '</button>'; }).join('') + '</div>'
+        + '<input type="text" id="ss-title" maxlength="100" placeholder="질문 제목 (예: 이차함수 최대최소 3번)" style="margin-top:8px">' + composer('ss-comp', '어떤 부분이 막혔는지 적어주세요')
+        + '<div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.ask()">질문 보내기</button></div></div></div>';
+      h.innerHTML = o; setupComposer(); return;
+    }
+    var sel = S.qs.filter(function (q) { return q.id === S.selQ; })[0];
+    o += '<div class="grid" style="grid-template-columns:1fr"><div>' + (S.qs.length ? S.qs.map(function (q) {
+      return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b><span class="chip ' + (q.status === 'answered' ? 'ok' : q.status === 'closed' ? 'gr' : 'no') + '">' + (q.status === 'answered' ? '답변 도착' : q.status === 'closed' ? '종결' : '답변 대기') + '</span></div><div class="hint">' + fdt(q.created_at) + '</div></div>';
+    }).join('') : '<div class="empty">아직 질문이 없어요.</div>');
+    if (sel) {
+      var msgs = S.msgs; o += '<div class="card"><div class="h3">[' + esc(sel.subject) + '] ' + esc(sel.title || '') + '</div><div style="margin-top:8px;white-space:pre-wrap">' + esc(sel.body || '') + '</div>' + await attHTML(sel.attachments) + await threadHTML(msgs);
+      if (sel.status !== 'closed') o += '<div style="margin-top:10px">' + composer('ss-comp', '추가로 궁금한 점') + '<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.reply()">보내기</button></div></div>';
+      o += '</div>';
+    }
+    o += '</div></div></div>'; h.innerHTML = o; if (sel && sel.status !== 'closed') setupComposer();
+  }
+
+  /* ----------------------------- 감독자 화면 ----------------------------- */
+  async function renderStaff() {
+    var h = S.host;
+    var pr = await sbc().from('selfstudy_participants').select('*, students(id,name,grade,school,withdraw_date)').order('created_at');
+    if (pr.error) { h.innerHTML = '<div class="ss"><div class="empty">불러오지 못했습니다: ' + esc(pr.error.message) + '</div></div>'; return; }
+    S.parts = (pr.data || []).filter(function (p) { return p.students; });
+    var ids = S.parts.map(function (p) { return p.student_id; });
+    var cr = await sbc().from('selfstudy_consents').select('participant_id,kind'); S.cons = {};
+    (cr.data || []).forEach(function (c) { (S.cons[c.participant_id] = S.cons[c.participant_id] || {})[c.kind] = 1; });
+    S.hasParent = {}; if (ids.length) { var pa = await sbc().from('parent_accounts').select('student_id').in('student_id', ids); (pa.data || []).forEach(function (x) { S.hasParent[x.student_id] = 1; }); }
+    var qr = await sbc().from('selfstudy_questions').select('*').order('created_at', { ascending: false }).limit(500); S.qs = qr.data || [];
+    var cd = await sbc().rpc('sp_mentor_candidates'); S.cands = cd.data || [];
+    if (!S.selPart || !S.parts.some(function (p) { return p.id === S.selPart; })) S.selPart = S.parts[0] ? S.parts[0].id : null;
+    var part = S.parts.filter(function (p) { return p.id === S.selPart; })[0];
+    var o = '<div class="ss"><div class="hint" style="font-weight:800;letter-spacing:1px;color:#1b64da">SELF STUDY · SUPERVISOR</div><div style="font-size:22px;font-weight:800;margin:2px 0 4px">독학 관리 — 질문·답변</div>'
+      + '<div class="row rowb"><div style="color:#4e5968;font-size:13px">참여 학생의 질문에 답변하고, 과목별 질문 현황을 확인합니다.</div><div class="row"><button class="btn sm" onclick="SS.reload()">↻ 새로고침</button>' + (isAdmin() ? '<button class="btn sm pri" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div></div>';
+    o += '<div id="ss-live"></div>';
+    if (isAdmin()) o += purgePanel();
+    o += '<div class="grid"><div>';
+    if (!S.parts.length) o += '<div class="empty">참여 학생이 없습니다.' + (isAdmin() ? '<br>[+ 참여 학생 지정]으로 시작하세요.' : '') + '</div>';
+    S.parts.forEach(function (p) {
+      var k = S.cons[p.id] || {}, open = S.qs.filter(function (q) { return q.student_id === p.student_id && q.status === 'open'; }).length, ready = k.guardian && k.student;
+      o += '<button class="si' + (p.id === S.selPart ? ' on' : '') + '" onclick="SS.pickPart(\'' + p.id + '\')"><div class="nm"><span>' + esc(p.students.name) + ' <small style="color:#8b95a1;font-weight:600">' + esc(p.students.grade || '') + '</small></span>' + (open ? '<span class="badge">' + open + '</span>' : '') + '</div>'
+        + '<div class="mt"><span class="chip ' + (ready ? 'ok' : 'no') + '">' + (ready ? '동의 완료' : '동의 대기') + '</span></div></button>';
+    });
+    o += '</div><div>';
+    if (!part) o += '<div class="empty">왼쪽에서 학생을 선택하세요.</div>';
+    else {
+      var k2 = S.cons[part.id] || {}, ready2 = k2.guardian && k2.student, wd = part.students.withdraw_date;
+      o += '<div class="card" style="margin-top:0"><div class="row rowb"><div style="font-weight:800;font-size:16px">' + esc(part.students.name) + ' · ' + esc(part.students.grade || '') + '</div><div class="row">'
+        + '<span class="chip ' + (k2.guardian ? 'ok' : 'no') + '">보호자 ' + (k2.guardian ? '동의' : '대기') + '</span><span class="chip ' + (k2.student ? 'ok' : 'no') + '">학생 ' + (k2.student ? '동의' : '대기') + '</span>'
+        + (isAdmin() ? '<button class="btn sm" onclick="SS.endPart(\'' + part.id + '\')">참여 종료</button>' : '') + '</div></div>'
+        + (!k2.guardian && !S.hasParent[part.student_id] ? '<div class="alert w">이 학생은 <b>학부모 계정이 없습니다.</b> 보호자 동의를 받으려면 학부모 계정을 먼저 만들어 주세요.</div>' : '')
+        + (wd ? '<div class="alert w">퇴원일 ' + esc(wd) + ' · 권장 파기일 <b>' + purgeDate(wd) + '</b>' + (isAdmin() ? ' — 아래 [파기 관리]에서 직접 파기합니다.' : ' — 원장·매니저가 파기합니다. 필요한 자료는 그 전에 보관하세요.') + '</div>' : '') + '</div>';
+      if (!ready2) o += '<div class="alert w">보호자·학생 동의가 모두 완료되어야 질문 기능이 열립니다.</div>';
+      var mine = S.qs.filter(function (q) { return q.student_id === part.student_id; }), cnt = {};
+      mine.forEach(function (q) { cnt[q.subject] = (cnt[q.subject] || 0) + 1; });
+      o += '<div class="card"><div class="h3">과목별 질문 현황 <span class="hint" style="font-weight:600">· 총 ' + mine.length + '건</span></div><div class="tabs"><button class="tab' + (!S.subjFilter ? ' on' : '') + '" onclick="SS.filter(\'\')">전체 ' + mine.length + '</button>'
+        + SUBJ.map(function (s) { return '<button class="tab' + (S.subjFilter === s ? ' on' : '') + '" onclick="SS.filter(\'' + s + '\')">' + s + ' ' + (cnt[s] || 0) + '</button>'; }).join('') + '</div>';
+      var shown = mine.filter(function (q) { return !S.subjFilter || q.subject === S.subjFilter; });
+      o += shown.length ? shown.map(function (q) {
+        return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b><span class="chip ' + (q.status === 'answered' ? 'ok' : q.status === 'closed' ? 'gr' : 'no') + '">' + (q.status === 'answered' ? '답변함' : q.status === 'closed' ? '종결' : '답변 필요') + '</span></div><div class="hint">' + fdt(q.created_at) + '</div></div>';
+      }).join('') : '<div class="hint" style="margin-top:10px">질문이 없습니다.</div>';
+      o += '</div>';
+      var sel = mine.filter(function (q) { return q.id === S.selQ; })[0];
+      if (sel) {
+        o += '<div class="card"><div class="row rowb"><div class="h3">[' + esc(sel.subject) + '] ' + esc(sel.title || '') + '</div>' + (sel.status !== 'closed' ? '<button class="btn sm" onclick="SS.close(\'' + sel.id + '\')">질문 종결</button>' : '') + '</div>'
+          + '<div style="margin-top:8px;white-space:pre-wrap">' + esc(sel.body || '') + '</div>' + await attHTML(sel.attachments) + await threadHTML(S.msgs);
+        if (sel.status !== 'closed' && ready2) o += '<div style="margin-top:10px">' + composer('ss-comp', '설명을 입력하세요') + '<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.reply()">답변 보내기</button></div></div>';
+        o += '</div>';
+      }
+    }
+    o += '</div></div></div>'; h.innerHTML = o; startLive(); if (S.qs.length && document.getElementById('ss-comp')) setupComposer();
+  }
+
+  /* ----------------------------- 파기 관리 (원장·매니저) ----------------------------- */
+  function dday(base) { var b = new Date(base.slice(0, 10) + 'T00:00:00'); b.setDate(b.getDate() + 15); var t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((b - t) / 86400000); }
+  function purgePanel() {
+    var list = S.parts.filter(function (p) { return p.ended_at || p.students.withdraw_date; });
+    var o = '<div class="card"><div class="row rowb"><div class="h3">파기 관리 <span class="hint" style="font-weight:600">· 퇴원·참여종료 학생의 질문·답변·첨부파일을 직접 파기합니다 (되돌릴 수 없음)</span></div><button class="btn sm" onclick="SS.purgeRecords()">보관기한 지난 동의 기록 정리</button></div>';
+    if (!list.length) return o + '<div class="hint" style="margin-top:8px">파기 대상(퇴원·참여종료)인 학생이 없습니다.</div></div>';
+    o += list.map(function (p) {
+      var base = p.students.withdraw_date || p.ended_at, d = dday(base), due = d <= 0;
+      return '<div class="row rowb" style="margin-top:8px;padding:8px 10px;border:1px solid #e5e8eb;border-radius:10px"><div><b>' + esc(p.students.name) + '</b> <span class="hint">' + (p.students.withdraw_date ? '퇴원 ' + esc(p.students.withdraw_date) : '참여종료 ' + esc(String(p.ended_at).slice(0, 10))) + ' · 권장 파기일 ' + purgeDate(String(base).slice(0, 10)) + '</span> '
+        + '<span class="chip ' + (due ? 'no' : 'gr') + '">' + (due ? '파기 시기 도래' : '권장일까지 ' + d + '일') + '</span></div><button class="btn sm" onclick="SS.purge(\'' + p.student_id + '\')">데이터 파기</button></div>';
+    }).join('') + '</div>';
+    return o;
+  }
+
+
+  /* ----------------------------- 자습 세션 (학생) ----------------------------- */
+  var ST = { sid: null, state: 'focus', t0: 0, tick: null, beat: null, hidden: false, manualAway: false };
+  function studyStopTimers() { if (ST.tick) clearInterval(ST.tick); if (ST.beat) clearInterval(ST.beat); ST.tick = ST.beat = null; document.removeEventListener('visibilitychange', onVis); }
+  function curState() { return ST.manualAway ? 'away' : (ST.hidden ? 'distracted' : 'focus'); }
+  function onVis() { ST.hidden = document.hidden; if (ST.sid) sendBeat(); paintStudy(); }
+  async function sendBeat() {
+    if (!ST.sid) return; var st = curState(); ST.state = st;
+    var r = await sbc().rpc('ss_beat', { p_session: ST.sid, p_state: st, p_source: 'manual' });
+    if (r.error) { var el = document.getElementById('ss-sterr'); if (el) el.textContent = '연결이 불안정해요. 잠시 후 다시 시도합니다.'; } else { var el2 = document.getElementById('ss-sterr'); if (el2) el2.textContent = ''; }
+  }
+  function paintStudy() {
+    var box = document.getElementById('ss-study'); if (!box) return;
+    var info = STATE[ST.state] || STATE.focus;
+    if (!ST.sid) {
+      box.innerHTML = '<div class="card"><div class="h3">자습 시작</div><div style="margin-top:8px;font-size:13px;color:#4e5968;line-height:1.7">자습을 시작하면 <b>자습 시간</b>과 <b>학습 상태</b>가 감독 선생님께 공유돼요.<br>· 이 화면을 켜 둔 채 공부하세요. 다른 앱·화면으로 이동하면 <b>이탈 의심</b>으로 기록돼요.<br>· 자리를 비울 땐 [휴식]을 눌러 주세요.<br>· 카메라·영상은 사용하지 않아요.</div>'
+        + '<div style="margin-top:14px"><button class="btn pri" onclick="SS.studyStart()">자습 시작</button></div></div>'; return;
+    }
+    box.innerHTML = '<div class="card" style="text-align:center"><div class="hint">자습 시간</div><div id="ss-clock" style="font-size:40px;font-weight:800;letter-spacing:1px;margin:4px 0">' + fmtClock((Date.now() - ST.t0) / 1000) + '</div>'
+      + '<span class="chip ' + info[1] + '">' + info[0] + '</span><div id="ss-sterr" class="hint" style="color:#f04452;min-height:16px;margin-top:6px"></div>'
+      + '<div class="row" style="justify-content:center;margin-top:10px;gap:10px"><button class="btn" onclick="SS.studyAway()">' + (ST.manualAway ? '▶ 공부 계속' : '☕ 휴식·자리 비움') + '</button><button class="btn pri" onclick="SS.studyEnd()">자습 종료</button></div></div>';
+  }
+  async function studyInit() {
+    studyStopTimers(); var box = document.getElementById('ss-study'); if (!box) return;
+    var r = await sbc().from('selfstudy_sessions').select('*').is('ended_at', null).order('started_at', { ascending: false }).limit(1); var cur = r.data && r.data[0];
+    if (cur && Date.now() - new Date(cur.last_beat_at).getTime() <= 120000) { ST.sid = cur.id; ST.t0 = new Date(cur.started_at).getTime(); ST.manualAway = cur.cur_state === 'away'; ST.hidden = document.hidden; ST.state = curState(); }
+    else ST.sid = null;
+    paintStudy();
+    var td = await sbc().from('selfstudy_state_log').select('state,t_start,t_end').gte('t_start', new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+    var f = 0, tot = 0; (td.data || []).forEach(function (l) { var d = (new Date(l.t_end) - new Date(l.t_start)) / 1000; tot += d; if (l.state === 'focus') f += d; });
+    box.insertAdjacentHTML('beforeend', '<div class="card"><div class="h3">오늘의 기록</div><div class="row" style="margin-top:8px;gap:8px"><span class="chip ok">순공 ' + fmtDur(f) + '</span><span class="chip gr">전체 자습 ' + fmtDur(tot) + '</span></div><div class="hint" style="margin-top:6px">순공시간은 \'학습 중\'으로 기록된 시간만 더해요.</div></div>');
+    if (ST.sid) startTimers();
+  }
+  function startTimers() {
+    studyStopTimers(); document.addEventListener('visibilitychange', onVis);
+    ST.tick = setInterval(function () { var c = document.getElementById('ss-clock'); if (c) c.textContent = fmtClock((Date.now() - ST.t0) / 1000); }, 1000);
+    ST.beat = setInterval(sendBeat, 30000);
+  }
+
+  /* ----------------------------- 실시간 현황 (감독자) ----------------------------- */
+  var LV = { timer: null };
+  function stopLive() { if (LV.timer) clearInterval(LV.timer); LV.timer = null; }
+  async function paintLive() {
+    var box = document.getElementById('ss-live'); if (!box) { stopLive(); return; }
+    var r = await sbc().rpc('ss_live'); if (r.error) { box.innerHTML = ''; return; }
+    var rows = r.data || [];
+    var on = rows.filter(function (x) { return x.online; });
+    var o = '<div class="card"><div class="row rowb"><div class="h3">실시간 자습 현황 <span class="hint" style="font-weight:600">· 자습 중 ' + on.length + '명 / 참여 ' + rows.length + '명 · 30초마다 갱신</span></div></div>';
+    if (!rows.length) o += '<div class="hint" style="margin-top:8px">참여 학생이 없습니다.</div>';
+    else o += '<div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">' + rows.map(function (x) {
+      var st = x.online ? (STATE[x.cur_state] || STATE.focus) : ['자습 안 함', 'gr'];
+      var warn = x.online && x.cur_state !== 'focus';
+      return '<div style="border:1.5px solid ' + (warn ? '#f5c451' : '#e5e8eb') + ';border-radius:12px;padding:10px;background:' + (warn ? '#fffaf0' : '#fff') + '"><div class="row rowb"><b>' + esc(x.name) + '</b><span class="chip ' + st[1] + '">' + st[0] + '</span></div>'
+        + '<div class="hint" style="margin-top:6px">' + (x.online ? '진행 ' + fmtDur(x.session_sec) + ' · ' : '') + '오늘 순공 <b>' + fmtDur(x.focus_sec_today) + '</b></div>'
+        + (x.distracted_sec_today + x.drowsy_sec_today > 0 ? '<div class="hint">이탈 의심 ' + fmtDur(x.distracted_sec_today) + (x.drowsy_sec_today ? ' · 졸음 의심 ' + fmtDur(x.drowsy_sec_today) : '') + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    box.innerHTML = o + '<div class="hint" style="margin-top:8px">※ 상태는 학생 화면 사용 기준의 참고 지표이며, 집중도를 단정하지 않습니다.</div></div>';
+  }
+  function startLive() { stopLive(); paintLive(); LV.timer = setInterval(paintLive, 30000); }
+
+  /* ----------------------------- 렌더 진입 ----------------------------- */
+  async function render() {
+    if (!S.host || S.busy) return; S.busy = true;
+    try {
+      if (S.selQ) { S.msgs = await loadMsgs(S.selQ); }
+      if (isStu()) await renderStudent(); else await renderStaff();
+      var t = document.getElementById('ss-thr'); if (t) t.scrollTop = t.scrollHeight;
+    } catch (e) { S.host.innerHTML = '<div class="ss"><div class="empty">화면을 불러오지 못했습니다. (' + esc(e.message || e) + ')</div></div>'; console.error('[selfstudy]', e); }
+    S.busy = false;
+  }
+  function curStudentId() { var q = S.qs.filter(function (x) { return x.id === S.selQ; })[0]; return q ? q.student_id : null; }
+
+  /* ----------------------------- 동작 ----------------------------- */
+  var SS = {
+    reload: function () { render(); },
+    studyStart: async function () {
+      var r = await sbc().rpc('ss_session_start', { p_source: 'manual' }); if (r.error) { fail(r); return; }
+      ST.sid = r.data; ST.t0 = Date.now(); ST.manualAway = false; ST.hidden = document.hidden; ST.state = curState(); paintStudy(); startTimers(); sendBeat();
+    },
+    studyAway: async function () { ST.manualAway = !ST.manualAway; ST.state = curState(); paintStudy(); await sendBeat(); },
+    studyEnd: async function () {
+      if (!confirm('자습을 종료할까요?')) return; var sid = ST.sid; studyStopTimers(); ST.sid = null;
+      await sbc().rpc('ss_session_end', { p_session: sid }); toast('자습을 종료했어요'); render();
+    },
+    tab: function (t) { S.tab = t; S.selQ = null; resetComposer(); render(); },
+    subj: function (s) { S.subj = s; var t = document.getElementById('ss-title'), b = document.getElementById('ss-body'); var tv = t && t.value, bv = b && b.value; render().then(function () { if (t) document.getElementById('ss-title').value = tv || ''; if (b) document.getElementById('ss-body').value = bv || ''; }); },
+    setMode: function (m) { var b = document.getElementById('ss-body'), bv = b && b.value, t = document.getElementById('ss-title'), tv = t && t.value; S.mode = m; render().then(function () { var b2 = document.getElementById('ss-body'); if (b2) b2.value = bv || ''; var t2 = document.getElementById('ss-title'); if (t2) t2.value = tv || ''; }); },
+    clearPad: function () { if (S.pen) S.pen.clear(); },
+    pickFiles: async function (el) { for (var i = 0; i < el.files.length; i++) await addImageFile(el.files[i]); el.value = ''; },
+    rmPend: function (i) { var p = S.pend.splice(i, 1)[0]; if (p && p.url) URL.revokeObjectURL(p.url); paintThumbs(); },
+    pickPart: function (id) { S.selPart = id; S.selQ = null; S.subjFilter = ''; resetComposer(); render(); },
+    filter: function (s) { S.subjFilter = s; render(); },
+    openQ: function (id) { S.selQ = (S.selQ === id) ? null : id; resetComposer(); render(); },
+    consent: async function (sid) {
+      var r = await sbc().rpc('ss_give_consent', { p_student: sid, p_version: POLICY }); if (r.error) { fail(r); return; }
+      toast('동의가 기록되었습니다'); render();
+    },
+    ask: async function () {
+      var btn = document.getElementById('ss-send'); var stu = window._activeStudent; if (!stu || !S.me) return;
+      var title = (document.getElementById('ss-title').value || '').trim(), body = (document.getElementById('ss-body').value || '').trim();
+      var atts = await collectAttachments();
+      if (!title && !body && !atts.length) { toast('질문 내용을 입력해 주세요'); return; }
+      btn.disabled = true;
+      try {
+        var qid = uuid(), files = await uploadAll(atts, S.me.academy_id, stu.id, qid);
+        var r = await sbc().from('selfstudy_questions').insert({ id: qid, academy_id: S.me.academy_id, student_id: stu.id, subject: S.subj, title: title || null, body: body || null, mode: S.mode, attachments: files, status: 'open' });
+        if (r.error) throw r.error;
+        resetComposer(); S.tab = 'list'; S.selQ = qid; S.mode = 'text'; toast('질문을 보냈어요'); render();
+      } catch (e) { alert('질문을 보내지 못했습니다: ' + (e.message || e)); btn.disabled = false; }
+    },
+    reply: async function () {
+      var btn = document.getElementById('ss-send'); var body = (document.getElementById('ss-body').value || '').trim(); var atts = await collectAttachments();
+      if (!body && !atts.length) { toast('내용을 입력해 주세요'); return; }
+      var q = S.qs.filter(function (x) { return x.id === S.selQ; })[0]; if (!q) return; btn.disabled = true;
+      try {
+        var uid = await myUid(), files = await uploadAll(atts, q.academy_id, q.student_id, q.id);
+        var r = await sbc().from('selfstudy_messages').insert({ question_id: q.id, academy_id: q.academy_id, student_id: q.student_id, sender_role: isStu() ? 'student' : 'supervisor', sender_uid: uid, body: body || null, attachments: files });
+        if (r.error) throw r.error;
+        resetComposer(); S.mode = 'text'; toast('전송했어요'); render();
+      } catch (e) { alert('전송하지 못했습니다: ' + (e.message || e)); btn.disabled = false; }
+    },
+    close: async function (id) {
+      if (!confirm('이 질문을 종결할까요? 종결 후에는 대화를 이어갈 수 없습니다.')) return;
+      var r = await sbc().from('selfstudy_questions').update({ status: 'closed' }).eq('id', id); if (r.error) { fail(r); return; } toast('종결했습니다'); render();
+    },
+    endPart: async function (id) {
+      if (!confirm('참여를 종료할까요? 종료해도 데이터는 그대로 보관되며, [파기 관리]에서 시기를 보고 직접 파기합니다.')) return;
+      var r = await sbc().from('selfstudy_participants').update({ active: false, ended_at: new Date().toISOString() }).eq('id', id); if (r.error) { fail(r); return; } toast('참여를 종료했습니다'); render();
+    },
+    purge: async function (sid) {
+      var p = S.parts.filter(function (x) { return x.student_id === sid; })[0]; if (!p) return;
+      var name = p.students.name;
+      var typed = prompt(name + ' 학생의 독학관리 질문·답변·첨부파일을 영구 삭제합니다. 되돌릴 수 없습니다.\n계속하려면 학생 이름을 입력해 주세요.');
+      if (typed == null) return; if (typed.trim() !== name) { alert('이름이 일치하지 않아 취소했습니다.'); return; }
+      try {
+        var f = await sbc().rpc('ss_purge_files', { p_student: sid }); if (f.error) throw f.error;
+        var paths = f.data || [];
+        for (var i = 0; i < paths.length; i += 100) {
+          var rm = await sbc().storage.from(BUCKET).remove(paths.slice(i, i + 100)); if (rm.error) throw rm.error;
+        }
+        var r = await sbc().rpc('ss_purge_student', { p_student: sid }); if (r.error) throw r.error;
+        toast('파기했습니다 (질문 ' + (r.data.questions || 0) + '건 · 답변 ' + (r.data.messages || 0) + '건 · 파일 ' + paths.length + '개)'); S.selQ = null; render();
+      } catch (e) { alert('파기하지 못했습니다: ' + (e.message || e)); }
+    },
+    purgeRecords: async function () {
+      if (!confirm('퇴원 후 1년이 지난 동의·파기 기록을 삭제합니다. 계속할까요?')) return;
+      var r = await sbc().rpc('ss_purge_records'); if (r.error) { fail(r); return; }
+      toast('동의 기록 ' + (r.data.consents_deleted || 0) + '건 · 파기 기록 ' + (r.data.logs_deleted || 0) + '건을 정리했습니다');
+    },
+    addPart: function () { openAddPart(); }
+  };
+
+  /* ----------------------------- 참여 학생 지정(원장·매니저) ----------------------------- */
+  async function openAddPart() {
+    var have = {}; S.parts.forEach(function (p) { have[p.student_id] = 1; });
+    var r = await sbc().from('students').select('id,name,grade,school').eq('academy_id', window._acadId).is('withdraw_date', null).order('name').limit(2000);
+    if (r.error) { fail(r); return; }
+    var studs = (r.data || []).filter(function (s) { return !have[s.id]; }), picked = null;
+    var ov = document.createElement('div'); ov.className = 'ss-ov';
+    function list(q) { q = (q || '').trim(); var a = studs.filter(function (s) { return !q || (s.name || '').indexOf(q) >= 0; }).slice(0, 200);
+      return a.length ? a.map(function (s) { return '<div data-id="' + s.id + '" class="' + (picked === s.id ? 'on' : '') + '">' + esc(s.name) + ' <small style="color:#8b95a1">' + esc(s.grade || '') + (s.school ? ' · ' + esc(s.school) : '') + '</small></div>'; }).join('') : '<div style="cursor:default;color:#8b95a1">대상 학생이 없습니다.</div>'; }
+    ov.innerHTML = '<div class="box ss"><h3>독학관리 참여 학생 지정</h3><label>학생 선택</label><input type="text" id="ss-aq" placeholder="이름 검색"><div class="lst" id="ss-al">' + list('') + '</div>'
+      + '<label>담당 감독자</label><select id="ss-am">' + S.cands.map(function (c) { return '<option value="' + c.uid + '">' + esc(c.name) + '</option>'; }).join('') + '</select>'
+      + '<div class="alert">지정 후 <b>보호자(학부모 앱)와 학생이 각각 동의</b>해야 질문 기능이 열립니다.</div>'
+      + '<div class="row" style="justify-content:flex-end;margin-top:14px;gap:8px"><button class="btn" id="ss-ax">취소</button><button class="btn pri" id="ss-ao">지정</button></div></div>';
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#ss-ax').onclick = close;
+    ov.querySelector('#ss-aq').oninput = function () { ov.querySelector('#ss-al').innerHTML = list(this.value); };
+    ov.querySelector('#ss-al').onclick = function (e) { var t = e.target.closest('[data-id]'); if (!t) return; picked = t.getAttribute('data-id'); ov.querySelector('#ss-al').innerHTML = list(ov.querySelector('#ss-aq').value); };
+    ov.querySelector('#ss-ao').onclick = async function () {
+      if (!picked) { alert('학생을 선택해 주세요.'); return; }
+      var sup = ov.querySelector('#ss-am').value; if (!sup) { alert('담당 감독자를 선택해 주세요.'); return; }
+      var uid = await myUid();
+      var ex = await sbc().from('selfstudy_participants').select('id').eq('student_id', picked).limit(1), rr;
+      if (ex.data && ex.data[0]) rr = await sbc().from('selfstudy_participants').update({ active: true, ended_at: null, supervisor_uid: sup }).eq('id', ex.data[0].id);
+      else rr = await sbc().from('selfstudy_participants').insert({ academy_id: window._acadId, student_id: picked, supervisor_uid: sup, created_by: uid });
+      if (rr.error) { fail(rr); return; }
+      close(); toast('참여 학생으로 지정했어요. 동의 절차를 안내해 주세요.'); render();
+    };
+  }
+
+  /* ----------------------------- 학부모 앱: 보호자 동의 ----------------------------- */
+  window.openSelfStudyConsent = async function (stu) {
+    css(); if (!sbc() || !stu) return;
+    var ov = document.createElement('div'); ov.className = 'ss-ov'; document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
+    async function paint() {
+      var pr = await sbc().from('selfstudy_participants').select('id,active,ended_at').eq('student_id', stu.id).limit(1); var p = pr.data && pr.data[0];
+      var body;
+      if (!p || !p.active || p.ended_at) body = '<div class="hint">현재 독학관리에 참여 지정된 자녀가 아닙니다. 학원에 문의해 주세요.</div>';
+      else {
+        var cr = await sbc().from('selfstudy_consents').select('kind,agreed_at').eq('participant_id', p.id), k = {}; (cr.data || []).forEach(function (c) { k[c.kind] = c; });
+        body = '<div style="font-size:13px;color:#4e5968;line-height:1.7">독학 관리는 자습 중 <b>질문·답변</b>과 <b>학습 상태(자리 유지·학습 시간 등)</b>를 감독 선생님과 공유하는 프로그램입니다.<br>· 카메라 영상은 <b>저장하지 않습니다</b>.<br>· 수강 종료(퇴원) 후 <b>약 15일이 지나면</b> 학원 관리자가 관련 데이터를 파기합니다.<br>· 동의 기록은 퇴원 후 1년간 보관됩니다.</div>'
+          + '<div class="row" style="margin-top:12px"><span class="chip ' + (k.guardian ? 'ok' : 'no') + '">보호자 동의 ' + (k.guardian ? '완료' : '대기') + '</span><span class="chip ' + (k.student ? 'ok' : 'no') + '">학생 동의 ' + (k.student ? '완료' : '대기') + '</span></div>'
+          + (k.guardian ? '' : '<div style="margin-top:14px"><button class="btn pri" id="ss-pc">보호자로서 동의합니다</button></div>');
+      }
+      ov.innerHTML = '<div class="box ss"><h3>독학 관리 참여 동의 · ' + esc(stu.name || '') + '</h3>' + body + '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="ss-px">닫기</button></div></div>';
+      ov.querySelector('#ss-px').onclick = function () { ov.remove(); };
+      var b = ov.querySelector('#ss-pc'); if (b) b.onclick = async function () { b.disabled = true; var r = await sbc().rpc('ss_give_consent', { p_student: stu.id, p_version: POLICY }); if (r.error) { fail(r); b.disabled = false; return; } toast('동의가 기록되었습니다'); paint(); };
+    }
+    paint();
+  };
+
+  /* ----------------------------- 마운트 ----------------------------- */
+  window.SS = SS;
+  window.mountSelfStudy = function (host) {
+    if (!host) return; css(); S.host = host; S.busy = false; S.selQ = null; S.tab = isStu() ? 'study' : 'ask'; stopLive(); studyStopTimers(); S.mode = 'text'; resetComposer();
+    if (!sbc()) { host.innerHTML = '<div class="ss"><div class="empty">DB 연결 전입니다. 새로고침 해주세요.</div></div>'; return; }
+    host.innerHTML = '<div class="ss"><div class="hint" style="padding:14px">불러오는 중…</div></div>'; render();
+  };
+})();
