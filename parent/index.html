@@ -481,7 +481,7 @@
     <div id="au-google-note" style="display:none;font-size:11.5px;color:var(--ink-mute);text-align:center;margin-top:7px;line-height:1.5">가입과 로그인이 한 번에 · <b style="color:var(--gold,#3182f6)">인증 메일 없음</b></div><div id="au-google-div" style="display:none;align-items:center;gap:10px;margin:16px 0 12px;font-size:11.5px;font-weight:600;color:var(--ink-mute)"><span style="flex:1;height:1px;background:var(--line)"></span>또는 이메일로 가입·로그인<span style="flex:1;height:1px;background:var(--line)"></span></div>
     <input id="au-sid" type="text" placeholder="자녀 아이디 (예: PV0001)" style="display:none;width:100%;margin-bottom:10px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
     <input id="au-adm" type="text" placeholder="관리자 아이디 (admin)" style="display:none;width:100%;margin-bottom:10px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
-    <input id="au-email" type="text" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="이메일 또는 학원에서 받은 학부모 아이디" autocomplete="username" style="width:100%;margin-bottom:10px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
+    <input id="au-email" type="email" placeholder="이메일" autocomplete="email" style="width:100%;margin-bottom:10px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
     <input id="au-pw" type="password" placeholder="비밀번호" autocomplete="current-password" style="width:100%;margin-bottom:6px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
     <input id="au-name" type="text" placeholder="보호자 성함 또는 자녀 이름 (회원가입 시)" style="width:100%;margin-bottom:14px;padding:11px 13px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:14px">
     <div id="au-msg" style="min-height:16px;font-size:12px;color:var(--risk);margin-bottom:10px"></div>
@@ -2066,7 +2066,6 @@ window.ADMIN=ADMIN;
 <script src="/shared/arche_penta_period.js?v=2"></script>
 <script src="/shared/arche_toss_billing.js?v=1"></script>
 <script src="/shared/arche_parent_hub.js?v=4"></script>
-<script src="/shared/arche_selfstudy.js?v=2"></script>
 <script src="/shared/arche_school_parent.js?v=1"></script>
 <script src="/shared/arche_season_picker.js?v=12"></script>
 <script src="/shared/arche_cart.js?v=5"></script>
@@ -2777,18 +2776,6 @@ async function pvRenderDashboard(root, stu){
     { ic:'📢', title:'학원 소식·안내', desc:'소식지·시간표·새 강좌 안내를 확인하세요.', gated:false, count:notices.length,
       onOpen:function(){ pvOpenList('학원 소식·안내', notices); } }
   ];
-  // 독학관리 참여 지정된 자녀에게만: 보호자 동의 카드 추가
-  try{
-    if(window.sb && window.openSelfStudyConsent){
-      var _ssp=await sb.from('selfstudy_participants').select('id,active,ended_at').eq('student_id',stu.id).limit(1);
-      var _p=_ssp.data&&_ssp.data[0];
-      if(_p&&_p.active&&!_p.ended_at){
-        var _ssc=await sb.from('selfstudy_consents').select('kind').eq('participant_id',_p.id);
-        var _gd=(_ssc.data||[]).some(function(x){return x.kind==='guardian';});
-        cards.unshift({ ic:'📚', title:'독학관리 참여 동의', desc:_gd?'보호자 동의가 완료되었습니다. 동의 내용을 다시 확인할 수 있습니다.':'자녀가 독학관리에 참여하려면 보호자 동의가 필요합니다.', gated:false, count:0, onOpen:function(){ openSelfStudyConsent(stu); } });
-      }
-    }
-  }catch(e){}
   grid.innerHTML='';
   cards.forEach(function(c){
     var card=document.createElement('div'); card.className='pv-card';
@@ -3613,7 +3600,7 @@ document.getElementById('au-login').onclick=async()=>{
     var aid=(document.getElementById('au-adm').value||'').trim().toLowerCase();
     if(!aid)return msg('관리자 아이디를 입력하세요.');
     email=(aid.indexOf('@')>0)?aid:ADMIN_EMAIL;
-  } else { email=auE(); if(window._loginRole==='parent' && email && email.indexOf('@')<0){ email=email.toLowerCase()+'@'+STU_EMAIL_DOMAIN; } }
+  } else { email=auE(); }
   const {data,error}=await sb.auth.signInWithPassword({email:email,password:pw});
   if(error)return msg(error.message);
   try{ await sb.rpc('record_login'); }catch(_e){}
@@ -3623,7 +3610,6 @@ document.getElementById('au-signup').onclick=async()=>{
   if(!sb)return msg('DB 미로드 — 페이지 새로고침 해주세요.');
   var isParent=(window._loginRole==='parent');
   var nmv=document.getElementById('au-name').value.trim();
-  if(auE().indexOf('@')<0)return msg('회원가입은 이메일 주소로만 가능합니다. (학원에서 받은 아이디는 [로그인]으로 들어가세요)');
   if(!nmv)return msg(isParent?'성함(또는 학생 이름)을 입력하세요.':'학원명을 입력하세요.');
   msg('가입 중…',true);
   const {data,error}=await sb.auth.signUp({email:auE(),password:auP(),options:{data:{academy_name:nmv,account_type:(isParent?'b2c':'b2b')}}});
