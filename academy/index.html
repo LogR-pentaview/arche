@@ -2340,7 +2340,7 @@ window.ADMIN=ADMIN;
 <script src="/shared/arche_attendance.js?v=1"></script>
 <script src="/shared/arche_studyplan.js?v=2"></script>
 <script src="/shared/arche_selfstudy_cam.js?v=1"></script>
-<script src="/shared/arche_selfstudy.js?v=5"></script>
+<script src="/shared/arche_selfstudy.js?v=6"></script>
 <script src="/shared/arche_parent_hub.js?v=4"></script>
 <script src="/shared/arche_school_parent.js?v=1"></script>
 <script src="/shared/arche_entitlements.js"></script>
@@ -3722,6 +3722,8 @@ async function pvRenderDashboard(root, stu){
         var _ssc=await sb.from('selfstudy_consents').select('kind').eq('participant_id',_p.id);
         var _gd=(_ssc.data||[]).some(function(x){return x.kind==='guardian';});
         cards.unshift({ ic:'📚', title:'독학관리 참여 동의', desc:_gd?'보호자 동의가 완료되었습니다. 동의 내용을 다시 확인할 수 있습니다.':'자녀가 독학관리에 참여하려면 보호자 동의가 필요합니다.', gated:false, count:0, onOpen:function(){ openSelfStudyConsent(stu); } });
+        var _rc=0; try{ var _rr=await sb.from('selfstudy_reports').select('id',{count:'exact',head:true}).eq('student_id',stu.id).gte('published_at',new Date(Date.now()-14*86400000).toISOString()); _rc=_rr.count||0; }catch(e){}
+        cards.splice(1,0,{ ic:'📈', title:'독학관리 실시간·리포트', desc:'자녀의 자습 현황을 실시간으로 확인하고 응원 메시지를 보내며, 주간·월간·종합 리포트를 받아보세요.', gated:false, count:_rc, onOpen:function(){ openSelfStudyParent(stu); } });
       }
     }
   }catch(e){}
