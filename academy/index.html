@@ -6521,6 +6521,132 @@ window.ivFollowup=async function(btn,track){
   }catch(e){ if(msg){msg.style.color='var(--risk)';msg.textContent='생성 실패: '+(e.message||e);} }
   btn.disabled=false;
 };
+/* ===== 고입·대입 학생 입력 자동저장 (인터뷰·자소서·면접 답변) =====
+   입력 1.5초 후 서버 저장 + 입력 즉시 이 기기에 임시 보관(저장 실패·새로고침 대비). 제출 상태는 바꾸지 않음 */
+window.ArcAuto=(function(){
+  var T={}, pill=null, hideT=null, retryT=null;
+  function hm(){ var d=new Date(); return (d.getHours()<10?'0':'')+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes(); }
+  function ui(state,txt){
+    if(!pill){ pill=document.createElement('div'); pill.id='arc-auto-pill';
+      pill.style.cssText='position:fixed;right:14px;bottom:14px;z-index:99999;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.18);display:none;pointer-events:none';
+      document.body.appendChild(pill); }
+    clearTimeout(hideT);
+    var c={saving:['#eef1ff','#1A237E'],saved:['#e8f7ef','#0b7a43'],fail:['#fdecec','#c0392b'],info:['#fff6e0','#8a5a00']}[state]||['#eee','#333'];
+    pill.style.background=c[0]; pill.style.color=c[1]; pill.textContent=txt; pill.style.display='block';
+    if(state==='saved'||state==='info') hideT=setTimeout(function(){ pill.style.display='none'; },3500);
+  }
+  function lsSet(k,v){ try{ localStorage.setItem('arcdraft:'+k,JSON.stringify({v:v,ts:Date.now()})); }catch(e){} }
+  function lsGet(k){ try{ var r=localStorage.getItem('arcdraft:'+k); return r?JSON.parse(r):null; }catch(e){ return null; } }
+  function lsDel(k){ try{ localStorage.removeItem('arcdraft:'+k); }catch(e){} }
+  // key: 고유키, fn: async 서버저장(성공 시 true), local: 로컬에 둘 값
+  function queue(key,fn,local){
+    if(local!==undefined) lsSet(key,local);
+    clearTimeout(T[key]&&T[key].t);
+    T[key]={fn:fn,t:setTimeout(function(){ run(key); },1500)};
+  }
+  async function run(key){
+    var j=T[key]; if(!j)return; clearTimeout(j.t); delete T[key];
+    ui('saving','💾 저장 중…');
+    try{ var ok=await j.fn(); if(ok===false) throw new Error('skip'); lsDel(key); ui('saved','✓ 자동저장됨 '+hm()); }
+    catch(e){ if(e&&e.message==='skip'){ ui('info','저장할 수 없는 상태예요'); return; }
+      ui('fail','⚠ 저장 실패 · 이 기기에 임시 보관 중 (자동 재시도)');
+      T[key]={fn:j.fn,t:setTimeout(function(){ run(key); },10000)}; }
+  }
+  function flushAll(){ Object.keys(T).forEach(function(k){ run(k); }); }
+  window.addEventListener('pagehide',flushAll);
+  document.addEventListener('visibilitychange',function(){ if(document.hidden) flushAll(); });
+
+  /* --- 면접 답변 (goip_interviews.answers.__draft) --- */
+  async function givSave(){
+    var rec=window._gIvCur; if(!rec||!window.sb) return false;
+    var d={}; document.querySelectorAll('textarea[id^="giv-a-"]').forEach(function(t){ var k=t.id.slice(6); if(t.value.trim()) d[k]=t.value; });
+    var ans=Object.assign({},rec.answers||{});
+    if(Object.keys(d).length) ans.__draft=d; else delete ans.__draft;
+    var r=await sb.from('goip_interviews').update({answers:ans}).eq('id',rec.id).in('status',['sent','commented']).select('id');
+    if(r.error) throw r.error;
+    if(!r.data||!r.data.length) return false;
+    rec.answers=ans; return true;
+  }
+  /* --- 자소서 작성 (goip_essay_drafts.draft) --- */
+  async function gesSave(id){
+    var ta=document.getElementById('ges-draft-'+id); if(!ta||!window.sb) return false;
+    var v=ta.value, now=new Date().toISOString();
+    var r=await sb.from('goip_essay_drafts').update({draft:v,updated_at:now}).eq('id',id).in('status',['drafting','returned']).select('id');
+    if(r.error) throw r.error;
+    if(r.data&&r.data.length) return true;
+    var r2=await sb.from('goip_essay_drafts').update({draft:v,status:'drafting',updated_at:now}).eq('id',id).eq('status','blueprint_ok').select('id');
+    if(r2.error) throw r2.error;
+    return !!(r2.data&&r2.data.length);
+  }
+  /* --- 인터뷰 입력 (student_input_drafts, scope iv:<track>) --- */
+  function ivCollect(box){
+    var d=[]; box.querySelectorAll('.iv-q').forEach(function(c){
+      var ta=c.querySelector('.iv-a'), f=[];
+      c.querySelectorAll('.iv-fq').forEach(function(w){ var t=w.querySelector('.iv-a'); f.push({q:w.getAttribute('data-fq')||'',a:t?t.value:''}); });
+      d.push({a:ta?ta.value:'',f:f}); });
+    return d;
+  }
+  async function ivSave(track,sid,box){
+    var d=ivCollect(box);
+    if(!d.some(function(x){return x.a||x.f.length;})){ await sb.from('student_input_drafts').delete().eq('student_id',sid).eq('scope','iv:'+track); return true; }
+    var r=await sb.from('student_input_drafts').upsert({student_id:sid,scope:'iv:'+track,content:{d:d},updated_at:new Date().toISOString()});
+    if(r.error) throw r.error; return true;
+  }
+  window.ivServerDraftClear=function(track,sid){ try{ sb.from('student_input_drafts').delete().eq('student_id',sid).eq('scope','iv:'+track).then(function(){}); }catch(e){} };
+  window.ivServerDraftPull=async function(track){
+    try{
+      var s=ivCurStu(track), box=document.getElementById(track==='goip'?'iv-intake-goip':'iv-intake-dae'); if(!s||!box||!window.sb) return;
+      var r=await sb.from('student_input_drafts').select('content,updated_at').eq('student_id',s.id).eq('scope','iv:'+track).limit(1);
+      var row=r.data&&r.data[0]; if(!row||!row.content||!row.content.d) return;
+      if(box.getAttribute('data-sid')!==String(s.id)) return;
+      var lts=0; try{ lts=Number(localStorage.getItem('ivts:'+track+':'+s.id))||0; }catch(e){}
+      var sts=new Date(row.updated_at).getTime();
+      var has=false; box.querySelectorAll('.iv-a').forEach(function(t){ if(t.value) has=true; });
+      if(has && lts>=sts) return;               // 이 기기 내용이 더 최신
+      if(has && !confirm('다른 기기에서 저장된 더 최신 임시저장본이 있어요. 불러올까요?')) return;
+      box.querySelectorAll('.iv-fu').forEach(function(f){ f.innerHTML=''; });
+      row.content.d.forEach(function(x,i){ var c=box.querySelectorAll('.iv-q')[i]; if(!c||!x) return;
+        var ta=c.querySelector('.iv-a'); if(ta) ta.value=x.a||'';
+        var fu=c.querySelector('.iv-fu'); if(fu&&window.ivFuBlock)(x.f||[]).forEach(function(y){ fu.insertAdjacentHTML('beforeend',ivFuBlock(y.q,y.a)); }); });
+      ui('info','임시저장된 답변을 불러왔어요');
+    }catch(e){}
+  };
+
+  /* --- 입력 감지 (위임) --- */
+  document.addEventListener('input',function(e){
+    var t=e.target; if(!t||t.tagName!=='TEXTAREA') return;
+    var id=t.id||'';
+    if(id.indexOf('giv-a-')===0){ var rec=window._gIvCur; if(rec) queue('giv:'+rec.id,givSave,Array.prototype.map.call(document.querySelectorAll('textarea[id^="giv-a-"]'),function(x){return [x.id,x.value];})); }
+    else if(id.indexOf('ges-draft-')===0){ var gid=id.slice(10); queue('ges:'+gid,function(){return gesSave(gid);},t.value); }
+    else if(t.classList&&t.classList.contains('iv-a')){
+      var box=t.closest('#iv-intake-goip,#iv-intake-dae'); if(!box) return;
+      var track=box.id==='iv-intake-goip'?'goip':'dae', s=ivCurStu(track);
+      if(!s||box.getAttribute('data-sid')!==String(s.id)) return;
+      try{ localStorage.setItem('ivts:'+track+':'+s.id,String(Date.now())); }catch(_e){}
+      var sid=s.id; queue('iv:'+track+':'+sid,function(){return ivSave(track,sid,box);});
+    }
+  },true);
+
+  /* --- 화면에 나타날 때 이 기기의 미저장분 복구 (서버 저장 실패·새로고침 대비) --- */
+  function recover(root){
+    if(!root||!root.querySelectorAll) return;
+    root.querySelectorAll('textarea[id^="ges-draft-"]').forEach(function(t){
+      if(t.getAttribute('data-arc')) return; t.setAttribute('data-arc','1');
+      var gid=t.id.slice(10), L=lsGet('ges:'+gid);
+      if(L&&typeof L.v==='string'&&L.v!==t.value){ t.value=L.v; queue('ges:'+gid,function(){return gesSave(gid);},L.v); ui('info','저장 못 한 내용을 복구했어요'); }
+    });
+    var gv=root.querySelectorAll('textarea[id^="giv-a-"]');
+    if(gv.length){
+      var rec=window._gIvCur, L2=rec&&lsGet('giv:'+rec.id), hit=false;
+      gv.forEach(function(t){ if(t.getAttribute('data-arc')) return; t.setAttribute('data-arc','1');
+        if(L2&&Array.isArray(L2.v)) L2.v.forEach(function(p){ if(p[0]===t.id&&p[1]&&p[1]!==t.value){ t.value=p[1]; hit=true; } }); });
+      if(hit){ queue('giv:'+rec.id,givSave); ui('info','저장 못 한 답변을 복구했어요'); }
+    }
+  }
+  new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if(n.nodeType===1) recover(n.parentNode||n); }); }); }).observe(document.documentElement,{childList:true,subtree:true});
+  return {queue:queue,flush:flushAll,ui:ui};
+})();
+
 window.renderIVIntake=function(track){
   track=(track==='goip')?'goip':'dae';
   var box=document.getElementById(track==='goip'?'iv-intake-goip':'iv-intake-dae'); if(!box)return;
@@ -6534,7 +6660,7 @@ window.renderIVIntake=function(track){
   h+='<button onclick="saveIVIntake(\''+track+'\')" style="width:100%;padding:11px;background:var(--gold);color:#fff;border:none;border-radius:9px;font-weight:700;cursor:pointer">인터뷰 답변 저장</button>';
   h+='<div id="iv-saved-'+track+'" style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px"></div>';
   box.innerHTML=h; box.setAttribute('data-built','1'); box.setAttribute('data-sid',_sid);
-  ivDraftRestore(track);
+  ivDraftRestore(track); if(window.ivServerDraftPull)ivServerDraftPull(track);
   if(!box.getAttribute('data-l')){ box.setAttribute('data-l','1'); box.addEventListener('input',function(){ ivDraftSave(track); }); }
   if(window.renderIVSaved)renderIVSaved(track);
 };
@@ -6557,7 +6683,7 @@ window.saveIVIntake=async function(track){
   if(m){m.style.color='var(--safe)';m.textContent='✓ '+rows.length+'개 답변이 학생 자료로 저장되었습니다 · 진단·리포트에서 활용됩니다.';}
   Array.prototype.forEach.call(box.querySelectorAll('.iv-a'),function(t){t.value='';});
   Array.prototype.forEach.call(box.querySelectorAll('.iv-fu'),function(f){f.innerHTML='';});
-  try{localStorage.removeItem('ivdraft:'+track+':'+s.id);}catch(_e){}
+  try{localStorage.removeItem('ivdraft:'+track+':'+s.id);}catch(_e){} if(window.ivServerDraftClear)ivServerDraftClear(track,s.id);
   if(track!=='goip'&&window.loadSetech)loadSetech();
   if(window.renderIVSaved)renderIVSaved(track);
 };
@@ -10461,7 +10587,7 @@ function gIvFlow(rec,ro){
       if(q.prev_link)h+='<div style="margin:7px 0 0 28px;font-size:11.5px;color:#3182f6">🔗 이전 차수 답변 연계: '+esc(q.prev_link)+'</div>';
       // 학생 답변 영역
       if(canAnswer){
-        h+='<div style="margin:10px 0 0 28px"><div style="font-size:11px;color:var(--safe);font-weight:700;margin-bottom:4px">내 답변'+(a.text?' (수정 가능)':'')+'</div><textarea id="giv-a-'+key+'" rows="4" style="width:100%;padding:9px 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px;line-height:1.6;resize:vertical" placeholder="답변 구성 가이드를 참고해 본인의 경험으로 작성하세요">'+esc(a.text||'')+'</textarea></div>';
+        h+='<div style="margin:10px 0 0 28px"><div style="font-size:11px;color:var(--safe);font-weight:700;margin-bottom:4px">내 답변'+(a.text?' (수정 가능)':'')+'</div><textarea id="giv-a-'+key+'" rows="4" style="width:100%;padding:9px 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px;line-height:1.6;resize:vertical" placeholder="답변 구성 가이드를 참고해 본인의 경험으로 작성하세요">'+esc((ans.__draft&&ans.__draft[key])||a.text||'')+'</textarea></div>';
       } else if(a.text){
         h+='<div style="margin:10px 0 0 28px;padding:9px 12px;background:rgba(18,183,106,.07);border:1px solid rgba(18,183,106,.25);border-radius:8px"><div style="font-size:11px;color:var(--safe);font-weight:700;margin-bottom:4px">학생 답변</div><div style="font-size:12.5px;color:var(--ink-dim);line-height:1.65;white-space:pre-wrap">'+esc(a.text)+'</div></div>';
       }
@@ -10487,7 +10613,7 @@ async function gIvSend(){
 }
 async function gIvSubmitAnswers(){
   var rec=window._gIvCur; if(!rec)return;
-  var o=rec.result||{},ans=Object.assign({},rec.answers||{});
+  var o=rec.result||{},ans=Object.assign({},rec.answers||{}); delete ans.__draft;
   var empty=0,total=0;
   (o.sections||[]).forEach(function(sec,si){(sec.items||[]).forEach(function(q,qi){
     total++;var key='s'+si+'q'+qi;var el=document.getElementById('giv-a-'+key);
