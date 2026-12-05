@@ -99,7 +99,7 @@
     mode=mode||'status'; /* status=수강생 현황 관리 / bulk=엑셀 일괄 등록(원장 대시보드) */
     var acid=window._acadId;
     if(!window.sb || !acid){ host.innerHTML=phRaw('🔌','미연결','로그인 후 이용할 수 있어요.'); return; }
-    var S={ list:[], sel:null, tab:'info', consults:[], exams:[], editC:null, reqs:[], names:{}, teachers:{}, pacct:{}, q:'', fcls:'' };
+    var S={ list:[], sel:null, tab:'info', consults:[], exams:[], editC:null, reqs:[], names:{}, teachers:{}, pacct:{}, q:'', fcls:'', facct:'' };
     var CANMGR=(window._canManage===true||window._isOwner===true), ME=window._myUid;
     function inp(id,val,ph,w){ return '<input id="'+id+'" value="'+(val==null?'':esc(String(val)))+'" placeholder="'+(ph||'')+'" style="'+(w||'flex:1;min-width:120px')+';padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px">'; }
     function gv(id){ var e=host.querySelector('#'+id); return e?(e.value||'').trim():''; }
@@ -158,15 +158,24 @@
       return h;
     }
     function listRows(){
-      var q=(S.q||'').trim().toLowerCase();
+      var q=(S.q||'').trim().toLowerCase(), qd=q.replace(/[^0-9]/g,'');
       var arr=S.list.filter(function(s){
-        if(q && String(s.name||'').toLowerCase().indexOf(q)<0 && String(s.school||'').toLowerCase().indexOf(q)<0) return false;
+        if(q){
+          var a0=S.acct[s.id];
+          var hay=[s.name,s.school,s.grade,(a0&&a0.login_id)||''].join(' ').toLowerCase();
+          if(q.length>=2) hay+=' '+(S.enroll[s.id]||[]).map(clsLabelT).join(' ').toLowerCase();
+          var ph=[s.student_phone,s.parent_phone,s.phone].join(' ').replace(/[^0-9]/g,'');
+          if(hay.indexOf(q)<0 && !(qd.length>=3 && ph.indexOf(qd)>=0)) return false;
+        }
         if(S.fcls && (S.enroll[s.id]||[]).indexOf(S.fcls)<0) return false;
+        if(S.facct==='none' && S.acct[s.id]) return false;
+        if(S.facct==='has' && !S.acct[s.id]) return false;
         return true;
       });
+      S.noIds=arr.filter(function(s){ return !S.acct[s.id]; }).map(function(s){ return s.id; });
       var rows=arr.map(function(s){
         var a=S.acct[s.id]; var pd=pendingFor(s.id);
-        var acct=a?('<b>'+esc(a.login_id)+'</b>'):'<span style="color:var(--ink-mute)">계정 없음</span>';
+        var acct=a?('<b>'+esc(a.login_id)+'</b>'):'<span style="color:var(--ink-mute)">계정 없음</span> <button class="tab on" data-issue="'+s.id+'" style="padding:3px 9px;font-size:11px;margin-left:4px;white-space:nowrap">🔑 계정 발급</button>';
         return '<tr style="border-top:1px solid var(--line-soft)"><td style="padding:8px;font-weight:700">'+esc(s.name||'-')+(pd?' <span style="font-size:10px;font-weight:800;color:#b45309;background:#fff6e8;border-radius:20px;padding:2px 7px">⏳ 이동 승인 대기</span>':'')+'</td>'
           +'<td style="padding:8px;color:var(--ink-dim)">'+esc(s.school||'')+(s.grade?(' · '+esc(s.grade)):'')+'</td>'
           +'<td style="padding:8px;font-size:12px">'+((S.enroll[s.id]||[]).map(function(cid){return esc(clsLabelT(cid));}).filter(Boolean).join(', ')||'<span style="color:var(--ink-mute)">미배정</span>')+'</td>'
@@ -177,6 +186,10 @@
     }
     function renderList(){
       var L=listRows(); var b=host.querySelector('#sm-tbody'); if(b) b.innerHTML=L.rows; var c=host.querySelector('#sm-cnt'); if(c) c.textContent=L.n;
+      var nc=host.querySelector('#sm-nocnt'); if(nc) nc.textContent=S.list.filter(function(x){ return !S.acct[x.id]; }).length;
+      var bn=host.querySelector('#sm-bulk-n'); if(bn) bn.textContent=(S.noIds||[]).length;
+      var bb=host.querySelector('#sm-bulk-iss'); if(bb){ bb.disabled=!(S.noIds||[]).length || !!S._issuing; bb.style.opacity=bb.disabled?'.5':'1'; }
+      host.querySelectorAll('[data-issue]').forEach(function(x){ x.onclick=function(){ issueInline(x.getAttribute('data-issue'),x); }; });
       host.querySelectorAll('[data-open]').forEach(function(x){ x.onclick=function(){ selectStu(x.getAttribute('data-open')); var d=host.querySelector('#sm-detail'); if(d) try{ d.scrollIntoView({behavior:'smooth',block:'start'}); }catch(_){}; }; });
     }
     function shell(){
@@ -189,12 +202,17 @@
       var scopeTxt=CANMGR?'전체 수강생':'내 담당 수강생 <span style="font-weight:400;color:var(--ink-mute)">(내 반 수강생 + 컨설턴트로 지정된 학생)</span>';
       var clsSel='<select id="sm-fcls" style="padding:8px 10px;border:1px solid var(--line);border-radius:9px;font-size:12.5px"><option value="">전체 반</option>'+(S.classes||[]).filter(function(c){ return CANMGR || c.teacher_id===ME || S.list.some(function(s){ return (S.enroll[s.id]||[]).indexOf(c.id)>=0; }); }).map(function(c){ return '<option value="'+c.id+'"'+(S.fcls===c.id?' selected':'')+'>'+esc(c.name)+(c.teacher_id?' ('+esc(tname(c.teacher_id))+')':'')+'</option>'; }).join('')+'</select>';
       var L=listRows();
-      var listCard='<div class="card"><div style="font-weight:800;font-size:14px;margin-bottom:10px">👥 '+scopeTxt+' <span id="sm-cnt" style="color:var(--brand)">'+L.n+'</span>명</div>'
-        +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input id="sm-q" value="'+esc(S.q||'')+'" placeholder="이름·학교 검색" style="padding:8px 11px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;min-width:150px">'+clsSel+'</div>'
+      var acctSel='<select id="sm-facct" style="padding:8px 10px;border:1px solid var(--line);border-radius:9px;font-size:12.5px"><option value="">계정 전체</option><option value="none"'+(S.facct==='none'?' selected':'')+'>계정 없음만</option><option value="has"'+(S.facct==='has'?' selected':'')+'>계정 있음만</option></select>';
+      var noAll=S.list.filter(function(x){ return !S.acct[x.id]; }).length;
+      var listCard='<div class="card"><div style="font-weight:800;font-size:14px;margin-bottom:10px">👥 '+scopeTxt+' <span id="sm-cnt" style="color:var(--brand)">'+L.n+'</span>명 <span style="font-weight:400;font-size:12px;color:var(--ink-mute)">· 로그인 계정 없음 <b id="sm-nocnt" style="color:#b45309">'+noAll+'</b>명</span></div>'
+        +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input id="sm-q" value="'+esc(S.q||'')+'" placeholder="이름·학교·아이디·연락처 검색" style="padding:8px 11px;border:1px solid var(--line);border-radius:9px;font-size:12.5px;min-width:200px">'+clsSel+acctSel+'<button class="tab" id="sm-bulk-iss" style="padding:7px 12px;font-size:12px">🔑 목록의 계정 없는 학생 일괄 발급 (<span id="sm-bulk-n">0</span>명)</button></div>'
+        +'<div id="sm-iss-msg" style="font-size:12px;line-height:1.7;margin-bottom:8px"></div>'
         +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--ink-mute);font-size:11px"><th style="padding:6px 8px">이름</th><th style="padding:6px 8px">학교·학년</th><th style="padding:6px 8px">수강반 (담당강사)</th><th style="padding:6px 8px">로그인</th><th></th></tr></thead><tbody id="sm-tbody">'+L.rows+'</tbody></table></div></div>';
       host.innerHTML=reqPanel()+listCard+'<div id="sm-detail"></div>';
       var qi=host.querySelector('#sm-q'); if(qi) qi.oninput=function(){ S.q=this.value; renderList(); };
       var cs=host.querySelector('#sm-fcls'); if(cs) cs.onchange=function(){ S.fcls=this.value; renderList(); };
+      var fa=host.querySelector('#sm-facct'); if(fa) fa.onchange=function(){ S.facct=this.value; renderList(); };
+      var bk=host.querySelector('#sm-bulk-iss'); if(bk) bk.onclick=issueBulk;
       renderList();
       host.querySelectorAll('[data-racc]').forEach(function(x){ x.onclick=function(){ respondReq(x.getAttribute('data-racc'),true); }; });
       host.querySelectorAll('[data-rrej]').forEach(function(x){ x.onclick=function(){ respondReq(x.getAttribute('data-rrej'),false); }; });
@@ -215,6 +233,40 @@
       if(!confirm('이동 요청을 취소할까요?')) return;
       var r=await sb().rpc('cancel_student_move',{p_request:id}); if(r.error){ alert('취소 실패: '+r.error.message); return; }
       await loadList(); shell();
+    }
+    async function issueOne(sid){
+      var sess=(await sb().auth.getSession()).data.session; var base=(window.FN_BASE)||((window.SB_URL||'')+'/functions/v1');
+      var r=await fetch(base+'/create-student',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:''),'apikey':(window.SB_KEY||'')},body:JSON.stringify({student_id:sid})});
+      var d=await r.json();
+      if(d.error) return {err:d.error, need_code:!!d.need_code};
+      S.acct[sid]={student_id:sid, login_id:d.login_id};
+      return {login_id:d.login_id, pw:d.pw||'000000', existed:!!d.existed};
+    }
+    function issMsg(html,color){ var m=host.querySelector('#sm-iss-msg'); if(m){ m.style.color=color||'var(--ink-dim)'; m.innerHTML=html; } }
+    async function issueInline(sid,btn){
+      if(S._issuing) return; var st=S.names[sid]||S.list.filter(function(x){return x.id===sid;})[0]||{};
+      if(btn){ btn.disabled=true; btn.textContent='발급 중…'; }
+      try{
+        var r=await issueOne(sid);
+        if(r.err){ issMsg('✗ '+esc(st.name||'학생')+' 발급 실패: '+esc(r.err)+(r.need_code?' · [학원 설정]에서 학원 전용주소를 먼저 지정하세요.':''),'var(--risk)'); if(btn){ btn.disabled=false; btn.textContent='🔑 계정 발급'; } return; }
+        issMsg('✓ <b>'+esc(st.name||'학생')+'</b> 계정 '+(r.existed?'확인':'발급')+' · 아이디 <b>'+esc(r.login_id)+'</b> · 초기 비밀번호 <b>'+esc(r.pw)+'</b> <span style="color:var(--ink-mute)">(학생이 첫 로그인 때 변경)</span>','var(--safe)');
+        renderList();
+      }catch(e){ issMsg('✗ 발급 오류: '+esc((e&&e.message)||String(e)),'var(--risk)'); if(btn){ btn.disabled=false; btn.textContent='🔑 계정 발급'; } }
+    }
+    async function issueBulk(){
+      var ids=(S.noIds||[]).slice(); if(!ids.length||S._issuing) return;
+      if(!confirm('현재 목록에서 로그인 계정이 없는 학생 '+ids.length+'명의 계정을 발급할까요?\n\n아이디는 자동 생성되고 초기 비밀번호는 000000입니다.\n(학생이 첫 로그인 때 비밀번호를 변경합니다.)')) return;
+      S._issuing=true; renderList();
+      var ok=[], fail=[];
+      for(var i=0;i<ids.length;i++){
+        var st=S.names[ids[i]]||S.list.filter(function(x){return x.id===ids[i];})[0]||{};
+        issMsg('⏳ 발급 중 '+(i+1)+' / '+ids.length+' · '+esc(st.name||'학생'),'var(--ink-dim)');
+        try{ var r=await issueOne(ids[i]); if(r.err){ fail.push((st.name||'학생')+' ('+r.err+')'); if(r.need_code){ break; } } else ok.push((st.name||'학생')+' '+r.login_id); }
+        catch(e){ fail.push((st.name||'학생')+' ('+((e&&e.message)||e)+')'); }
+      }
+      S._issuing=false;
+      issMsg('✓ <b>'+ok.length+'명</b> 발급 완료'+(fail.length?' · <span style="color:var(--risk)">실패 '+fail.length+'명: '+esc(fail.slice(0,5).join(', '))+(fail.length>5?' 외':'')+'</span>':'')+(ok.length?'<br><span style="color:var(--ink-mute)">발급된 아이디는 목록의 [로그인] 칸에서 확인하세요 · 초기 비밀번호 000000</span>':''),fail.length?'var(--ink-dim)':'var(--safe)');
+      renderList();
     }
     async function issueAccountSM(sid,btn){ if(btn){btn.disabled=true;btn.textContent='발급 중…';}
       try{ var sess=(await sb().auth.getSession()).data.session; var base=(window.FN_BASE)||((window.SB_URL||'')+'/functions/v1');
