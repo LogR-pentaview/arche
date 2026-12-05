@@ -2340,7 +2340,7 @@ window.ADMIN=ADMIN;
 <script src="/shared/arche_attendance.js?v=1"></script>
 <script src="/shared/arche_studyplan.js?v=1"></script>
 <script src="/shared/arche_selfstudy_cam.js?v=1"></script>
-<script src="/shared/arche_selfstudy.js?v=2"></script>
+<script src="/shared/arche_selfstudy.js?v=3"></script>
 <script src="/shared/arche_parent_hub.js?v=4"></script>
 <script src="/shared/arche_school_parent.js?v=1"></script>
 <script src="/shared/arche_entitlements.js"></script>
@@ -3891,6 +3891,13 @@ async function enterStudentApp(session){
         if(_hn&&_hn.parentNode){ _hn.parentNode.insertBefore(_sp2,_hn.nextSibling); }
         _sp2.style.display='';
       }
+    }
+    /* 독학관리: 학생에게는 '컨설팅 홈' 바로 아래(학습 스케줄러 위)로 — 참여 학생이면 학습 스케줄러는 독학관리 안으로 통합 */
+    var _ss2=document.getElementById('nav-selfstudy');
+    if(_ss2&&!window._isSchool){
+      var _hn2=document.querySelector('.nav[data-v="home"]');
+      if(_hn2&&_hn2.parentNode){ _hn2.parentNode.insertBefore(_ss2,_hn2.nextSibling); }
+      _ss2.innerHTML=_ss2.innerHTML.replace('독학관리(질문·답변)','독학관리'); _ss2.style.display='';
     }
   }catch(e){}
   var _nlo=document.getElementById('nl-ops'); if(_nlo)_nlo.style.display='none'; /* 수업 운영(강사용) 라벨 숨김 */
