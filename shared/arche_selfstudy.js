@@ -374,12 +374,13 @@
   async function paintTasks() {
     var box = document.getElementById('ss-tasks'); if (!box) return; var stu = window._activeStudent;
     var dow = ((new Date().getDay() + 6) % 7) + 1;
-    var pr = await sbc().from('study_plans').select('id,week_start,status').eq('student_id', stu.id).eq('status', 'confirmed').order('week_start', { ascending: false }).limit(3);
-    var today = kstDay(new Date()), plan = (pr.data || []).filter(function (p) { var st = new Date(p.week_start + 'T00:00:00+09:00').getTime(), t = new Date(today + 'T00:00:00+09:00').getTime(); return t >= st && t < st + 7 * 86400000; })[0];
+    var pr = await sbc().from('study_plans').select('id,week_start,status').eq('student_id', stu.id).in('status', ['confirmed', 'offered']).order('week_start', { ascending: false }).limit(4);
+    var today = kstDay(new Date()), plan = (pr.data || []).filter(function (p) { if (p.status !== 'confirmed') return false; var st = new Date(p.week_start + 'T00:00:00+09:00').getTime(), t = new Date(today + 'T00:00:00+09:00').getTime(); return t >= st && t < st + 7 * 86400000; })[0];
+    var offered = (pr.data || []).filter(function (p) { return p.status === 'offered'; })[0];
     var items = [];
     if (plan) { var ir = await sbc().from('study_items').select('id,title,subject,done,dow,start_time,minutes').eq('plan_id', plan.id).eq('dow', dow).order('start_time', { nullsFirst: true }); items = ir.data || []; }
     var d = items.filter(function (x) { return x.done; }).length;
-    box.innerHTML = '<div class="card"><div class="row rowb"><div class="h3">오늘 할 일</div><span class="hint">' + (plan ? d + ' / ' + items.length + ' 완료' : '확정된 계획 없음') + '</span></div>'
+    box.innerHTML = (offered ? '<div class="card" style="border-color:#0b7285;background:#effafc"><div class="h3">📩 선생님이 학습 계획을 보냈어요</div><div class="hint" style="margin-top:4px">확인하고 [이 계획으로 시작]을 눌러야 오늘 할 일이 열려요.</div><div style="margin-top:10px"><button class="btn pri" onclick="SS.tab(\'plan\')">계획 확인하러 가기</button></div></div>' : '') + '<div class="card"><div class="row rowb"><div class="h3">오늘 할 일</div><span class="hint">' + (plan ? d + ' / ' + items.length + ' 완료' : '확정된 계획 없음') + '</span></div>'
       + (items.length ? items.map(function (x) { return '<label class="tk' + (x.done ? ' done' : '') + '"><input type="checkbox" ' + (x.done ? 'checked' : '') + ' onchange="SS.taskToggle(\'' + x.id + '\',this.checked)"><span>' + esc(x.subject || '') + ' · ' + esc(x.title) + '</span></label>'; }).join('')
         : '<div class="hint" style="margin-top:8px">' + (plan ? '오늘 예정된 학습이 없어요.' : '[학습 계획] 탭에서 계획을 만들고 선생님과 확정하면 여기에 오늘 할 일이 나와요.') + '</div>') + '</div>';
   }
@@ -651,22 +652,22 @@
   async function newsCheck() {
     try {
       if (!isStu() || !window._activeStudent || !sbc() || document.hidden) return;
-      var r = await sbc().from('app_notifications').select('id,title,created_at').eq('recipient', 'stu').eq('kind', 'selfstudy').eq('read', false).eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(20);
+      var r = await sbc().from('app_notifications').select('id,title,kind,created_at').eq('recipient', 'stu').in('kind', ['selfstudy', 'selfstudy_plan']).eq('read', false).eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(20);
       var rows = r.data || []; if (r.error) return;
       var ids = rows.map(function (x) { return x.id; });
-      if (NW.seen === null) { NW.seen = ids; if (rows.length) newsBanner(rows[0].title || '새 알림이 있어요', rows.length); return; }
+      if (NW.seen === null) { NW.seen = ids; if (rows.length) newsBanner(rows[0].title || '새 알림이 있어요', rows.length, rows[0].kind); return; }
       var fresh = rows.filter(function (x) { return NW.seen.indexOf(x.id) < 0; });
       NW.seen = ids;
       if (fresh.length) {
-        newsBanner(fresh[0].title || '새 알림이 있어요', rows.length);
+        newsBanner(fresh[0].title || '새 알림이 있어요', rows.length, fresh[0].kind);
         try { if (window.notifPoll) window.notifPoll(); } catch (e) {}
         var mounted = S.host && document.body.contains(S.host) && S.host.offsetParent !== null;
         var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && S.host && S.host.contains(document.activeElement);
-        if (mounted && !typing && (S.tab === 'study' || S.tab === 'list')) render();
+        if (mounted && !typing && (S.tab === 'study' || S.tab === 'list' || S.tab === 'plan')) render();
       }
     } catch (e) {}
   }
-  function newsBanner(title, n) {
+  function newsBanner(title, n, kind) {
     var b = document.getElementById('ss-news');
     if (!b) { b = document.createElement('div'); b.id = 'ss-news'; b.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;background:#0B7A6B;color:#fff;border-radius:14px;padding:12px 16px;font:700 14px/1.4 inherit;box-shadow:0 8px 24px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;max-width:92vw;cursor:pointer'; document.body.appendChild(b); }
     b.innerHTML = '<span>💬 ' + esc(title) + (n > 1 ? ' 외 ' + (n - 1) + '건' : '') + '</span><span style="background:#fff;color:#0B7A6B;border-radius:99px;padding:4px 12px;font-size:12.5px">확인</span><span id="ss-news-x" style="opacity:.8;padding:0 2px">✕</span>';
@@ -674,8 +675,8 @@
     b.onclick = function (ev) {
       b.style.display = 'none'; if (ev.target && ev.target.id === 'ss-news-x') return;
       try { if (window.goView && document.getElementById('v-selfstudy')) goView('selfstudy'); else if (window.show) { var pn = document.getElementById('p-ask'); if (pn) window.show('ask'); } } catch (e) {}
-      S.tab = 'list'; S.selQ = null; if (S.host && document.body.contains(S.host)) render();
-      sbc().from('app_notifications').update({ read: true }).eq('recipient', 'stu').eq('kind', 'selfstudy').eq('read', false).eq('student_id', window._activeStudent.id).then(function () { NW.seen = []; if (window.notifPoll) window.notifPoll(); });
+      S.tab = kind === 'selfstudy_plan' ? 'plan' : 'list'; S.selQ = null; if (S.host && document.body.contains(S.host)) render();
+      sbc().from('app_notifications').update({ read: true }).eq('recipient', 'stu').in('kind', ['selfstudy', 'selfstudy_plan']).eq('read', false).eq('student_id', window._activeStudent.id).then(function () { NW.seen = []; if (window.notifPoll) window.notifPoll(); });
     };
   }
   if (!NW.timer) { NW.timer = setInterval(newsCheck, 20000); setTimeout(newsCheck, 4000); }
