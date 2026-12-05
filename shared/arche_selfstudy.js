@@ -646,6 +646,40 @@
     paint();
   };
 
+  /* ----------------------------- 답변 도착 알림 (학생) ----------------------------- */
+  var NW = { seen: null, timer: null };
+  async function newsCheck() {
+    try {
+      if (!isStu() || !window._activeStudent || !sbc() || document.hidden) return;
+      var r = await sbc().from('app_notifications').select('id,title,created_at').eq('recipient', 'stu').eq('kind', 'selfstudy').eq('read', false).eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(20);
+      var rows = r.data || []; if (r.error) return;
+      var ids = rows.map(function (x) { return x.id; });
+      if (NW.seen === null) { NW.seen = ids; if (rows.length) newsBanner(rows[0].title || '새 알림이 있어요', rows.length); return; }
+      var fresh = rows.filter(function (x) { return NW.seen.indexOf(x.id) < 0; });
+      NW.seen = ids;
+      if (fresh.length) {
+        newsBanner(fresh[0].title || '새 알림이 있어요', rows.length);
+        try { if (window.notifPoll) window.notifPoll(); } catch (e) {}
+        var mounted = S.host && document.body.contains(S.host) && S.host.offsetParent !== null;
+        var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && S.host && S.host.contains(document.activeElement);
+        if (mounted && !typing && (S.tab === 'study' || S.tab === 'list')) render();
+      }
+    } catch (e) {}
+  }
+  function newsBanner(title, n) {
+    var b = document.getElementById('ss-news');
+    if (!b) { b = document.createElement('div'); b.id = 'ss-news'; b.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;background:#0B7A6B;color:#fff;border-radius:14px;padding:12px 16px;font:700 14px/1.4 inherit;box-shadow:0 8px 24px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;max-width:92vw;cursor:pointer'; document.body.appendChild(b); }
+    b.innerHTML = '<span>💬 ' + esc(title) + (n > 1 ? ' 외 ' + (n - 1) + '건' : '') + '</span><span style="background:#fff;color:#0B7A6B;border-radius:99px;padding:4px 12px;font-size:12.5px">확인</span><span id="ss-news-x" style="opacity:.8;padding:0 2px">✕</span>';
+    b.style.display = 'flex';
+    b.onclick = function (ev) {
+      b.style.display = 'none'; if (ev.target && ev.target.id === 'ss-news-x') return;
+      try { if (window.goView && document.getElementById('v-selfstudy')) goView('selfstudy'); else if (window.show) { var pn = document.getElementById('p-ask'); if (pn) window.show('ask'); } } catch (e) {}
+      S.tab = 'list'; S.selQ = null; if (S.host && document.body.contains(S.host)) render();
+      sbc().from('app_notifications').update({ read: true }).eq('recipient', 'stu').eq('kind', 'selfstudy').eq('read', false).eq('student_id', window._activeStudent.id).then(function () { NW.seen = []; if (window.notifPoll) window.notifPoll(); });
+    };
+  }
+  if (!NW.timer) { NW.timer = setInterval(newsCheck, 20000); setTimeout(newsCheck, 4000); }
+
   /* ----------------------------- 마운트 ----------------------------- */
   window.SS = SS;
   window.mountSelfStudy = function (host) {
