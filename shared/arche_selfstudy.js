@@ -98,6 +98,7 @@
       '.ss .rp-note{font-size:11.5px;color:#8b95a1;margin-top:14px}',
       '.ss .rl{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e5e8eb;background:#fff;border-radius:12px;padding:11px 13px;margin-top:8px;width:100%;text-align:left}.ss .rl:hover{border-color:#0B7A6B}',
       '.ss .cheer-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
+      '.ss .an-kg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:12px}',
       '.ss .tk{display:flex;gap:10px;align-items:center;background:#f7f9fb;border-radius:10px;padding:10px 12px;margin-top:8px}.ss .tk.done{color:#8b95a1;text-decoration:line-through}.ss .tk input{width:20px;height:20px;accent-color:#0B7A6B}',
     ].join('\n');
     document.head.appendChild(s);
@@ -241,14 +242,138 @@
     function t(k, lab) { return '<button class="tab' + (act === k ? ' on' : '') + '" onclick="SS.stTab(\'' + k + '\')">' + lab + '</button>'; }
     return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '리포트') + '</div>';
   }
+  /* ----------------------------- 학생 분석 지도 (감독자) ----------------------------- */
+  var AN_DOW = ['', '월', '화', '수', '목', '금', '토', '일'];
+  function anFlags(m, qOpen) {
+    // 목록용 요약 신호 — 자세한 지도 포인트는 anPoints(상세)
+    var f = [], tot = m.total_sec || 0, days = m.days || 14, p = m.plan || {}, q = m.q || {}, pv = m.prev || {};
+    if (m.days_studied < 3 && tot < 3600) { return { warn: 0, note: '기록이 아직 적어요', lv: 'gr' }; }
+    if (m.days_studied / days < 0.35) f.push('자습 빈도 낮음');
+    if (m.hold_pct != null && m.hold_pct < 60) f.push('자세 유지율 낮음');
+    if (m.hold_pct != null && pv.hold_pct != null && pv.hold_pct - m.hold_pct >= 10) f.push('유지율 하락');
+    if (tot && m.drowsy_sec / tot >= 0.12) f.push('졸음 의심 많음');
+    if (tot && (m.away_sec + m.distracted_sec) / tot >= 0.3) f.push('이탈·자리비움 많음');
+    if (p.total >= 5 && p.rate != null && p.rate < 60) f.push('계획 달성 낮음');
+    if ((p.late || 0) >= 3) f.push('밀린 계획 ' + p.late + '개');
+    if (qOpen > 0) f.push('답변 대기 ' + qOpen + '건');
+    return { warn: f.length, list: f, lv: f.length >= 3 ? 'bad' : f.length ? 'warn' : 'ok' };
+  }
+  function anPoints(ins) {
+    var m = ins.m || {}, tot = m.total_sec || 0, days = ins.days, p = m.plan || {}, q = m.q || {}, pv = m.prev || {}, P = [];
+    function add(lv, t, ev, act) { P.push({ lv: lv, t: t, ev: ev, act: act }); }
+    if (m.days_studied < 3 && tot < 3600) { add('info', '아직 분석할 기록이 적어요', '최근 ' + days + '일 중 자습 ' + m.days_studied + '일 · ' + fmtDur(tot), '자습 기록이 쌓이면(2주 이상) 더 정확해집니다. 지금은 자습 습관 만들기에 집중해 주세요.'); return P; }
+    var ratio = m.days_studied / days;
+    if (ratio < 0.35) add('warn', '자습 빈도가 낮아요', '최근 ' + days + '일 중 ' + m.days_studied + '일만 자습 (' + Math.round(ratio * 100) + '%)', '고정 자습 요일·시간을 학생과 정하고, 학습 스케줄러에 먼저 넣어 보세요.');
+    else if (ratio >= 0.7) add('good', '꾸준히 자습하고 있어요', '최근 ' + days + '일 중 ' + m.days_studied + '일 자습 (' + Math.round(ratio * 100) + '%)', '꾸준함을 칭찬해 주고, 하루 목표를 조금씩 올려 보세요.');
+    var h = m.hold_pct;
+    if (h != null) {
+      if (h < 60) add('warn', '학습 자세 유지율이 낮아요', '유지율 ' + h + '%' + (pv.hold_pct != null ? ' (직전 기간 ' + pv.hold_pct + '%)' : ''), '면담으로 원인(과제 난이도·피로·환경)을 먼저 확인하세요. 한 번에 길게보다 25~30분 단위로 나눠 시작하는 방법이 있습니다.');
+      else if (h >= 80) add('good', '자세 유지가 안정적이에요', '유지율 ' + h + '%', '난도 있는 과제를 한 단계 올려 볼 수 있어요.');
+      if (pv.hold_pct != null && pv.hold_pct - h >= 10) add('warn', '직전 기간보다 유지율이 떨어졌어요', pv.hold_pct + '% → ' + h + '% (' + (pv.hold_pct - h) + '%p 하락)', '시험·수면·컨디션 변화가 있었는지 학생에게 먼저 물어보세요.');
+      else if (h - (pv.hold_pct == null ? h : pv.hold_pct) >= 10) add('good', '직전 기간보다 유지율이 올랐어요', pv.hold_pct + '% → ' + h + '%', '무엇이 도움이 됐는지 학생에게 물어 기록해 두세요.');
+    }
+    var hr = ins.hour || [];
+    if (tot && m.drowsy_sec / tot >= 0.12) {
+      var pk = hr.slice().sort(function (a, b) { return b.dr - a.dr; })[0];
+      add('warn', '졸음 의심이 많아요', '전체의 ' + Math.round(m.drowsy_sec * 100 / tot) + '% (' + fmtDur(m.drowsy_sec) + ')' + (pk && pk.dr ? ' · 가장 많은 시간대 ' + pk.h + '시대' : ''), (pk && pk.dr ? pk.h + '시대에는 암기·정리처럼 가벼운 과목을 두고, ' : '') + '쉬는 시간·스트레칭을 넣어 보세요. 수면 시간은 학부모와 확인이 필요할 수 있어요.');
+    }
+    if (tot && (m.away_sec + m.distracted_sec) / tot >= 0.3) {
+      var pk2 = hr.slice().sort(function (a, b) { return (b.aw + b.di) - (a.aw + a.di); })[0];
+      add('warn', '이탈·자리 비움이 많아요', '전체의 ' + Math.round((m.away_sec + m.distracted_sec) * 100 / tot) + '%' + (pk2 && (pk2.aw + pk2.di) ? ' · 가장 많은 시간대 ' + pk2.h + '시대' : ''), '카메라 판독은 오판일 수 있으니 학생에게 먼저 확인하세요. 쉬는 시간을 계획에 포함해 “정식 휴식”으로 만들면 줄어드는 경우가 많습니다.');
+    }
+    var good = hr.filter(function (x) { return x.t >= 1800; }).map(function (x) { return { h: x.h, r: x.f / x.t, t: x.t }; });
+    if (good.length >= 2) {
+      good.sort(function (a, b) { return b.r - a.r; });
+      var b = good[0], w = good[good.length - 1];
+      if (b.r - w.r >= 0.15) add('info', '집중이 잘 되는 시간대가 있어요', b.h + '시대 유지율 ' + Math.round(b.r * 100) + '% · ' + w.h + '시대 ' + Math.round(w.r * 100) + '%', b.h + '시대에 어려운 과목·새 개념을, ' + w.h + '시대에는 복습·정리를 배치해 보세요.');
+    }
+    var dw = (ins.dow || []).filter(function (x) { return x.t >= 3600 && x.n >= 2; }).map(function (x) { return { d: x.dow, r: x.f / x.t }; });
+    if (dw.length >= 3) { dw.sort(function (a, b) { return a.r - b.r; }); if (dw[dw.length - 1].r - dw[0].r >= 0.2) add('info', AN_DOW[dw[0].d] + '요일 유지율이 가장 낮아요', AN_DOW[dw[0].d] + ' ' + Math.round(dw[0].r * 100) + '% · ' + AN_DOW[dw[dw.length - 1].d] + ' ' + Math.round(dw[dw.length - 1].r * 100) + '%', AN_DOW[dw[0].d] + '요일은 학교·학원 일정으로 피곤한지 확인하고 분량을 줄여 보세요.'); }
+    if (p.total >= 5) {
+      if (p.rate != null && p.rate < 60) add('warn', '계획 달성률이 낮아요', '달성 ' + p.rate + '% (' + p.done + '/' + p.total + '개)' + (pv.rate != null ? ' · 직전 ' + pv.rate + '%' : ''), '계획이 너무 빡빡하지 않은지 점검하고, 하루 할 일 수를 줄여 “완료 경험”부터 쌓아 보세요.');
+      else if (p.rate != null && p.rate >= 85) add('good', '계획을 잘 지키고 있어요', '달성 ' + p.rate + '% (' + p.done + '/' + p.total + '개)', '다음 주 계획의 양이나 난도를 조금 올려 볼 수 있어요.');
+      if ((p.late || 0) >= 3) add('warn', '밀린 계획이 쌓이고 있어요', '기한이 지난 미완료 ' + p.late + '개', '밀린 것 중 꼭 필요한 것만 남기고 정리(삭제·이월)하도록 도와주세요.');
+      var low = Object.keys(p.by_subject || {}).map(function (k) { var v = p.by_subject[k]; return { k: k, t: v.total, r: v.total ? v.done / v.total : 1 }; }).filter(function (x) { return x.t >= 3 && x.r < 0.5; }).sort(function (a, b) { return a.r - b.r; })[0];
+      if (low) add('info', low.k + ' 계획 달성이 낮아요', low.k + ' ' + Math.round(low.r * 100) + '% (' + low.t + '개 중)', '이 과목이 부담스럽거나 분량이 큰지 물어보고, 쉬운 단위로 쪼개 보세요.');
+    }
+    var qs = Object.keys(q.by_subject || {}).map(function (k) { return { k: k, c: q.by_subject[k] }; }).sort(function (a, b) { return b.c - a.c; });
+    if (ins.q_open > 0) add('warn', '답변 대기 질문이 있어요', '아직 답변하지 못한 질문 ' + ins.q_open + '건', '질문·답변 탭에서 먼저 답해 주세요. 답변 속도가 학생의 질문 습관에 영향을 줍니다.');
+    if (q.total >= 3 && qs[0] && qs[0].c / q.total >= 0.4) add('info', qs[0].k + ' 질문이 몰려 있어요', qs[0].k + ' ' + qs[0].c + '건 / 전체 ' + q.total + '건', '반복되는 개념이 있는지 질문 목록을 살피고, 짧은 보충 설명이나 개념 정리 과제를 내 보세요.');
+    if ((q.total || 0) === 0 && m.days_studied >= 5 && h != null && h < 70) add('info', '질문이 거의 없어요', '최근 ' + days + '일 질문 0건 · 유지율 ' + h + '%', '막혀도 그냥 넘기고 있을 수 있어요. “오늘 막힌 것 하나”를 질문으로 남기게 해 보세요.');
+    if (q.avg_answer_min >= 720) add('info', '질문 답변이 오래 걸렸어요', '평균 ' + Math.round(q.avg_answer_min / 60) + '시간', '질문 확인 시간을 하루 1~2회로 정해 두면 학생 기다림이 줄어듭니다.');
+    var order = { warn: 0, info: 1, good: 2 }; P.sort(function (a, b) { return order[a.lv] - order[b.lv]; });
+    return P;
+  }
+  async function renderAnalysis() {
+    var h = S.host, A = S.an = S.an || { sid: null, days: 28 };
+    if (!A.sid) {
+      var r = await sbc().rpc('ss_insight_overview', { p_days: 14 });
+      if (r.error) { h.innerHTML = '<div class="ss">' + staffTabs('ana') + '<div class="empty">불러오지 못했습니다: ' + esc(r.error.message) + '</div></div>'; return; }
+      var rows = ((r.data && r.data.rows) || []).map(function (x) { x.fl = anFlags(x.m || {}, x.q_open || 0); return x; });
+      rows.sort(function (a, b) { return (b.fl.warn || 0) - (a.fl.warn || 0); }); S.anNames = {}; rows.forEach(function (x) { S.anNames[x.student_id] = x.name; });
+      var o = '<div class="ss">' + staffTabs('ana') + '<div class="card"><div class="h3">학생별 지도 우선순위</div><div class="hint" style="margin-top:4px">최근 14일 자습·질문·계획 기록 기준 · 주의 신호가 많은 학생이 위에 보입니다. 카메라 판독은 참고 지표이며 오판일 수 있으니, 지도 전에 학생에게 먼저 확인해 주세요.</div></div>';
+      if (!rows.length) o += '<div class="empty">참여 학생이 없습니다.</div>';
+      rows.forEach(function (x) {
+        var m = x.m || {}, fl = x.fl, chip = fl.lv === 'bad' ? '<span class="chip" style="background:#ffe3e3;color:#c92a2a">주의 ' + fl.warn + '</span>' : fl.lv === 'warn' ? '<span class="chip" style="background:#fff3bf;color:#a86400">확인 ' + fl.warn + '</span>' : fl.lv === 'ok' ? '<span class="chip ok">양호</span>' : '<span class="chip gr">기록 적음</span>';
+        o += '<button class="rl" onclick="SS.anOpen(\'' + x.student_id + '\')" style="display:block;width:100%;text-align:left"><div class="row rowb"><b>' + esc(x.name) + ' <small style="color:#8b95a1;font-weight:600">' + esc(x.grade || '') + '</small></b>' + chip + '</div>'
+          + '<div class="hint" style="margin-top:6px">순공 ' + fmtDur(m.focus_sec || 0) + ' · 자습 ' + (m.days_studied || 0) + '일 · 유지율 ' + (m.hold_pct == null ? '-' : m.hold_pct + '%') + ' · 계획 ' + ((m.plan && m.plan.rate != null) ? m.plan.rate + '%' : '-') + ' · 질문 ' + ((m.q && m.q.total) || 0) + '건</div>'
+          + (fl.list && fl.list.length ? '<div style="margin-top:6px;font-size:12px;color:#a86400">⚠ ' + fl.list.map(esc).join(' · ') + '</div>' : (fl.note ? '<div class="hint" style="margin-top:6px">' + esc(fl.note) + '</div>' : ''))
+          + '<div class="hint" style="margin-top:4px">지도 메모 ' + (x.notes || 0) + '건' + (x.last_note ? ' · 최근 ' + fdt(x.last_note) : '') + '</div></button>';
+      });
+      h.innerHTML = o + '</div>'; return;
+    }
+    var rr = await sbc().rpc('ss_insight', { p_student: A.sid, p_days: A.days });
+    if (rr.error) { h.innerHTML = '<div class="ss">' + staffTabs('ana') + '<div class="empty">불러오지 못했습니다: ' + esc(rr.error.message) + '<br><button class="btn sm" onclick="SS.anBack()">‹ 목록</button></div></div>'; return; }
+    var ins = rr.data, m = ins.m || {}, p = m.plan || {}, q = m.q || {}, pv = m.prev || {}, tot = m.total_sec || 0; S.anIns = ins;
+    var nm = A.name || '';
+    var o2 = '<div class="ss">' + staffTabs('ana') + '<div class="row rowb" style="margin-top:12px"><button class="btn sm" onclick="SS.anBack()">‹ 목록</button><div class="row" style="gap:6px"><span class="hint">분석 기간</span>' + [14, 28, 60].map(function (d) { return '<button class="pill' + (A.days === d ? ' on' : '') + '" onclick="SS.anDays(' + d + ')">' + d + '일</button>'; }).join('') + '</div></div>';
+    o2 += '<div class="card"><div class="h3">' + esc(nm) + ' · 학습 지도 분석</div><div class="hint" style="margin-top:4px">' + ins.start + ' ~ ' + ins.end + ' (' + ins.days + '일) · 참고 지표(카메라 판독은 오판일 수 있음)</div>'
+      + '<div class="an-kg">'
+      + '<div class="kp"><span>순공 시간</span><b>' + fmtDur(m.focus_sec || 0) + '</b><small>하루 평균 ' + fmtDur(m.avg_focus_per_day_sec || 0) + '</small></div>'
+      + '<div class="kp"><span>자습한 날</span><b>' + (m.days_studied || 0) + ' / ' + ins.days + '일</b></div>'
+      + '<div class="kp"><span>학습 자세 유지율</span><b style="color:#0B7A6B">' + (m.hold_pct == null ? '-' : m.hold_pct + '%') + '</b>' + (pv.hold_pct != null ? '<small>직전 ' + pv.hold_pct + '%</small>' : '') + '</div>'
+      + '<div class="kp"><span>계획 달성률</span><b style="color:#1b64da">' + (p.rate == null ? '-' : p.rate + '%') + '</b>' + (p.total ? '<small>' + p.done + '/' + p.total + '개</small>' : '') + '</div>'
+      + '<div class="kp"><span>질문</span><b>' + (q.total || 0) + '건</b><small>답변 대기 ' + (ins.q_open || 0) + '건</small></div></div></div>';
+    var pts = anPoints(ins), LV = { warn: ['#fff3bf', '#a86400', '확인 필요'], info: ['#e7f5ff', '#1864ab', '참고'], good: ['#e6fcf5', '#0b7a6b', '잘하고 있어요'] };
+    o2 += '<div class="card"><div class="h3">자동 지도 포인트</div><div class="hint" style="margin-top:4px">기록에서 규칙으로 뽑은 제안입니다. 학생 면담 후 선생님이 판단해 주세요.</div>';
+    o2 += pts.length ? pts.map(function (x) { var c = LV[x.lv]; return '<div style="border:1px solid #e5e8eb;border-left:4px solid ' + c[1] + ';border-radius:10px;padding:10px 12px;margin-top:8px"><div class="row" style="gap:8px"><span class="chip" style="background:' + c[0] + ';color:' + c[1] + '">' + c[2] + '</span><b style="font-size:14px">' + esc(x.t) + '</b></div><div class="hint" style="margin-top:4px">근거 · ' + esc(x.ev) + '</div><div style="margin-top:4px;font-size:13px">➜ ' + esc(x.act) + '</div></div>'; }).join('') : '<div class="hint" style="margin-top:8px">특이사항이 없습니다.</div>';
+    o2 += '</div>';
+    // 시간대별
+    var hrs = (ins.hour || []).filter(function (x) { return x.t > 0; }), mxT = 1; hrs.forEach(function (x) { if (x.t > mxT) mxT = x.t; });
+    o2 += '<div class="card"><div class="h3">시간대별 학습 상태</div>' + (hrs.length ? '<div class="hint" style="margin:4px 0 8px">막대 길이 = 그 시간대 자습량 · 색 = 상태 비율</div>' + hrs.map(function (x) {
+      function w(v) { return (v * 100 / mxT).toFixed(1) + '%'; }
+      return '<div class="row" style="gap:8px;margin-top:5px;flex-wrap:nowrap"><span style="width:38px;font-size:12px;color:#4e5968">' + x.h + '시</span><div style="flex:1;display:flex;height:14px;background:#f1f3f5;border-radius:6px;overflow:hidden"><i style="width:' + w(x.f) + ';background:#0B7A6B"></i><i style="width:' + w(x.di) + ';background:#e6a700"></i><i style="width:' + w(x.dr) + ';background:#e0561f"></i><i style="width:' + w(x.aw) + ';background:#adb5bd"></i></div><span style="width:78px;font-size:11.5px;color:#8b95a1;text-align:right">' + fmtDur(x.t) + ' · ' + Math.round(x.f * 100 / x.t) + '%</span></div>';
+    }).join('') + LEGEND : '<div class="hint" style="margin-top:8px">자습 기록이 없습니다.</div>') + '</div>';
+    // 요일별
+    var dw = ins.dow || [];
+    if (dw.some(function (x) { return x.t > 0; })) {
+      var mxD = 1; dw.forEach(function (x) { if (x.t > mxD) mxD = x.t; });
+      o2 += '<div class="card"><div class="h3">요일별 자습</div><div class="bars" style="margin-top:8px">' + [1, 2, 3, 4, 5, 6, 7].map(function (d) { var x = dw.filter(function (y) { return y.dow === d; })[0] || { f: 0, t: 0, n: 0 }; return '<div class="' + (x.f ? '' : 'z') + '" style="height:' + Math.max(2, Math.round(x.f * 100 / mxD)) + '%" title="' + AN_DOW[d] + ' · 순공 ' + fmtDur(x.f) + (x.t ? ' · 유지율 ' + Math.round(x.f * 100 / x.t) + '%' : '') + '"></div>'; }).join('') + '</div><div class="blab">' + [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<span>' + AN_DOW[d] + '</span>'; }).join('') + '</div></div>';
+    }
+    // 질문 패턴
+    var qsub = Object.keys(q.by_subject || {}).map(function (k) { return { k: k, c: q.by_subject[k] }; }).sort(function (a, b) { return b.c - a.c; });
+    o2 += '<div class="card"><div class="h3">질문 패턴</div>';
+    if (qsub.length) { var mq = qsub[0].c; o2 += '<div style="margin-top:8px">' + qsub.map(function (x) { return '<div class="row" style="gap:8px;flex-wrap:nowrap;margin-top:4px"><span style="width:56px;font-size:12.5px">' + esc(x.k) + '</span><div style="flex:1;background:#f1f3f5;border-radius:6px;height:12px"><i style="display:block;height:100%;width:' + (x.c * 100 / mq) + '%;background:#1b64da;border-radius:6px"></i></div><span style="width:34px;text-align:right;font-size:12px">' + x.c + '건</span></div>'; }).join('') + '</div>'; } else o2 += '<div class="hint" style="margin-top:8px">이 기간 질문이 없습니다.</div>';
+    if ((ins.qrecent || []).length) o2 += '<div style="margin-top:10px;font-size:12px;color:#4e5968;font-weight:700">최근 질문</div>' + ins.qrecent.map(function (x) { return '<div class="hint" style="margin-top:3px;color:#4e5968">· [' + esc(x.subject) + '] ' + esc(x.title || '(제목 없음)') + ' <span style="color:#8b95a1">' + fdt(x.at) + (x.answered ? '' : ' · <b style="color:#e8590c">답변 대기</b>') + '</span></div>'; }).join('');
+    o2 += '</div>';
+    // 계획 과목별
+    var psub = Object.keys(p.by_subject || {});
+    if (psub.length) o2 += '<div class="card"><div class="h3">과목별 계획 달성</div>' + psub.map(function (k) { var v = p.by_subject[k], r = v.total ? Math.round(v.done * 100 / v.total) : 0; return '<div class="row" style="gap:8px;flex-wrap:nowrap;margin-top:6px"><span style="width:56px;font-size:12.5px">' + esc(k) + '</span><div style="flex:1;background:#f1f3f5;border-radius:6px;height:12px"><i style="display:block;height:100%;width:' + r + '%;background:' + (r < 50 ? '#e8590c' : '#12a150') + ';border-radius:6px"></i></div><span style="width:86px;text-align:right;font-size:12px">' + r + '% (' + v.done + '/' + v.total + ')</span></div>'; }).join('') + '</div>';
+    if ((m.reflections || []).length) o2 += '<div class="card"><div class="h3">학생 소감 (최근)</div>' + m.reflections.map(function (x) { return '<div style="margin-top:8px;font-size:13px"><b>[' + esc(x.subject) + '] ' + esc(x.title || '') + '</b><div class="hint" style="color:#4e5968;margin-top:2px">“' + esc(x.text || '') + '”</div></div>'; }).join('') + '</div>';
+    // 지도 메모
+    o2 += '<div class="card"><div class="h3">지도 메모</div><div class="hint" style="margin-top:4px">면담·지도 내용을 남겨 두세요. 선생님들만 볼 수 있고, 학생·학부모에게는 공개되지 않습니다.</div>'
+      + '<textarea id="an-note" rows="3" maxlength="1000" style="width:100%;margin-top:8px;border:1px solid #e5e8eb;border-radius:10px;padding:10px;font:inherit;font-size:13px" placeholder="예) 수학 오답노트를 시작하기로 함 / 화요일 졸음 — 수면 시간 확인 필요"></textarea>'
+      + '<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn pri sm" onclick="SS.anNoteAdd()">메모 저장</button></div>'
+      + (ins.notes || []).map(function (n) { return '<div style="border-top:1px solid #f1f3f5;margin-top:10px;padding-top:8px"><div class="row rowb"><span class="hint">' + fdt(n.at) + '</span>' + (n.mine ? '<button class="btn sm" onclick="SS.anNoteDel(\'' + n.id + '\')">삭제</button>' : '') + '</div><div style="font-size:13px;white-space:pre-wrap;margin-top:3px">' + esc(n.body) + '</div></div>'; }).join('')
+      + '</div></div>';
+    h.innerHTML = o2;
+  }
   async function renderStaff() {
     var h = S.host; if (!S.stTab) S.stTab = 'live';
     if (S.stTab !== 'live') stopLive();
     if (S.stTab === 'plan') { h.innerHTML = '<div class="ss">' + staffTabs('plan') + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
     if (S.stTab === 'brief') { await renderReports(); return; }
-    if (S.stTab === 'ana') {
-      h.innerHTML = '<div class="ss">' + staffTabs('ana') + '<div class="empty"><div style="font-size:30px">🛠️</div><div style="font-weight:800;margin-top:6px">학생 분석 지도 — 준비 중</div><div class="hint" style="margin-top:6px">자습 기록과 질문 패턴을 바탕으로 학생별 학습 지도 포인트를 정리합니다. (다음 단계)</div></div></div>'; return;
-    }
+    if (S.stTab === 'ana') { await renderAnalysis(); return; }
     if (S.stTab === 'live') { h.innerHTML = '<div class="ss">' + staffTabs('live') + '<div id="ss-live"></div></div>'; startLive(); return; }
     var pr = await sbc().from('selfstudy_participants').select('*, students(id,name,grade,school,withdraw_date)').order('created_at');
     if (pr.error) { h.innerHTML = '<div class="ss"><div class="empty">불러오지 못했습니다: ' + esc(pr.error.message) + '</div></div>'; return; }
@@ -512,6 +637,11 @@
   var SS = {
     reload: function () { render(); },
     openReport: function (id) { var r = S.repCache && S.repCache[id]; if (r) showReportOverlay(r, (window._activeStudent && window._activeStudent.name) || ''); },
+    anOpen: function (sid) { var A = S.an = S.an || {}; A.sid = sid; A.name = (S.anNames || {})[sid] || ''; render(); },
+    anBack: function () { S.an.sid = null; render(); },
+    anDays: function (d) { S.an.days = d; render(); },
+    anNoteAdd: async function () { var el = document.getElementById('an-note'), t = el && el.value.trim(); if (!t) { alert('내용을 입력해 주세요.'); return; } var r = await sbc().rpc('ss_note_add', { p_student: S.an.sid, p_body: t }); if (r.error) { fail(r); return; } toast('메모를 저장했습니다.'); render(); },
+    anNoteDel: async function (id) { if (!confirm('이 메모를 삭제할까요?')) return; var r = await sbc().rpc('ss_note_delete', { p_id: id }); if (r.error) { fail(r); return; } render(); },
     rpSel: function (sid) { S.rp.sid = sid; S.rp.open = null; render(); },
     rpKind: function (k) { S.rp.kind = k; render(); },
     rpOpen: function (id) { S.rp.open = id; render(); },
