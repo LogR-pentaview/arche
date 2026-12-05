@@ -10686,6 +10686,19 @@ async function givUpdateEssayStatus(skipCard){
   }catch(e){ el.textContent=''; }
 }
 window.givUpdateEssayStatus=givUpdateEssayStatus;
+/* 김포외고 독서 문항: 자소서 책 + 인터뷰 기록(독서) 책을 소재 풀로 두고 생성할 때마다 무작위로 소스를 지정 */
+async function givReadingHint(studentId,school){
+  try{
+    if(!studentId||!/김포/.test(school||'')||!window.sb) return '';
+    var r=await sb.from('student_setech').select('text').eq('student_id',studentId).eq('source','interview').eq('area','독서').limit(30);
+    var rows=((r&&r.data)||[]).map(function(x){return String(x.text||'').trim();}).filter(function(t){return t&&t.indexOf('[심화]')!==0;});
+    if(!rows.length) return '';
+    var useEssay=Math.random()<0.5;
+    if(useEssay) return '\n[독서 문항 소재 지정] 이번 독서경험 문항은 학생 자소서·생기부에 나온 책을 소재로 출제한다. 이전 파이널·연습 회차에서 쓴 책과 다른 책을 고른다.\n';
+    var pick=rows[Math.floor(Math.random()*rows.length)];
+    return '\n[독서 문항 소재 지정 — 이 지정은 \'자소서에 없는 책은 만들지 마라\'보다 우선한다] 이번 독서경험 문항은 아래 학생 인터뷰 기록(독서)에 적힌 책을 소재로 출제한다. 자소서에 없는 책이어도 된다. quote에는 이 인터뷰 기록 문장을 인용하고, 이전 회차에서 쓴 책과 같으면 아래 기록의 다른 책을 고른다. 기록에 책 제목이 없으면 책 제목을 지어내지 말고 \'인터뷰에서 말한 그 책\' 형태로 묻는다.\n<인터뷰 독서 기록>\n'+pick.slice(0,500)+'\n';
+  }catch(e){ return ''; }
+}
 async function runGInterview(isFinal){
   isFinal=(isFinal===true);
   var m=document.getElementById('giv-msg'),box=document.getElementById('giv-result');
@@ -10701,6 +10714,7 @@ async function runGInterview(isFinal){
   var ctx=await gctxAll();
   var _exG=await extraCtx(s.id); if(ctx&&_exG)ctx.record=(ctx.record||'')+_exG;
   if(!ctx||!ctx.record){m.style.color='var(--risk)';m.textContent='저장된 학생 자료가 없습니다 — [학생 자료 입력]에서 먼저 분석·저장하세요.';return;}
+  var _rh=await givReadingHint(s.id,school); if(_rh)ctx.record=_rh+'\n'+ctx.record;
   if(window.showAiLoading)showAiLoading();
   m.textContent=isFinal?'파이널 면접 문항 생성 중… (수십 초)':'면접 문항 생성 중… (수십 초)';
   try{
