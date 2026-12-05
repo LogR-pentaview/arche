@@ -1,5 +1,5 @@
 /* ============================================================================
- * arche_career_bridge.js · 진로 징검다리 (리치 스택 · perf 엔진 이식) v4
+ * arche_career_bridge.js · 진로 징검다리 (리치 스택 · perf 엔진 이식) v5
  *   루프: 자녀 인터뷰 → 학부모(컨설턴트) AI 설계도 검토·수정·전달
  *         → 자녀 사전인터뷰 → 타이핑 입력전용창 작성 → 사후인터뷰 → 제출
  *         → 학부모 AI 평가 리포트 + 타이핑DNA 진정성 → 회신 → 자녀 수신
@@ -8,6 +8,8 @@
  *     questions = AI 설계도 · answers = {text,html,typing_meta,pre} · coach_feedback = AI평가+DNA요약
  *     진정성 = writing_integrity(sourceType 'design')
  *   난이도: 학생 학년으로 고등(대입)/중등(고입) 프롬프트 차등.
+ *   v5: 고등(대입) 설계도 = DB 2022 개정 성취기준(topic_std_pick) 범위 + 고등 수준 고정,
+ *       같은 학원·학교·학년(·반) 학생 주제 중복 방지(topic_peers/topic_record, 이름 비노출).
  *   호환: 학원용(B2B) 컨설턴트 경로 유지(role 'staff'). ArchePentaWorkbook 의존 제거.
  * API : ArcheCareerBridge.mount(container[, role])
  * ==========================================================================*/
@@ -16,11 +18,30 @@
   var PROJECT_URL='https://dvxepjctjazobrkjrkdw.supabase.co';
   function acadId(){ return window._acadId || (window._academy&&window._academy.id) || null; }
   function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-  function isHtml(s){ return typeof s==='string' && /<(img|div|p|br|span|table|b|i|u|ul|ol|li|h[1-6])\b|class="math/i.test(s); }
-  function stripHtml(s){ try{ var t=document.createElement('div'); t.innerHTML=String(s||''); return (t.innerText||t.textContent||'').trim(); }catch(e){ return String(s||'').replace(/<[^>]+>/g,' ').trim(); } }
-  function subHtml(s){ return isHtml(s)? String(s) : '<div style="white-space:pre-wrap">'+esc(s||'')+'</div>'; }
   function el(h){var t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild;}
   function gradeLevel(g){ g=String(g||''); if(g.indexOf('고')>=0)return 'dae'; if(g.indexOf('중')>=0)return 'goip'; return 'goip'; }
+
+  // ── 주제 중복 판별(2글자 조각 겹침) ─────────────────────────────────────
+  function tgBg(s){ s=String(s||'').replace(/[^가-힣a-zA-Z0-9]/g,'').toLowerCase(); var o={}; for(var i=0;i<s.length-1;i++)o[s.substr(i,2)]=1; return o; }
+  function tgSim(a,b){ var A=tgBg(a),B=tgBg(b),ka=Object.keys(A),kb=Object.keys(B); if(!ka.length||!kb.length)return 0; var n=0; ka.forEach(function(k){ if(B[k])n++; }); return n/Math.min(ka.length,kb.length); }
+  // 주제 선정 규칙(AI 입력에 덧붙임) — 고등 수준 · 성취기준 범위 · 타 학생 주제 금지
+  function tgRules(lvl, items, peers, bad){
+    var t='\n\n[주제 선정 규칙 — 반드시 지킬 것]';
+    if(lvl==='dae'){
+      t+='\n1) 고등학생이 학교 안에서 수행 가능한 수준(자료조사·관찰·간단한 설문/실험 범위). 대학·논문·전문연구 수준은 금지.';
+      if(items&&items.length){
+        t+='\n2) 아래 교과 성취기준 중 1~2개 범위 안에서만 주제를 정하라. 각 질문의 hint는 \"[성취기준코드] \"로 시작하고, 아래 목록에 있는 코드만 써라(코드 창작 금지).\n'
+          +items.slice(0,14).map(function(x){ return '· ['+x.code+'] '+x.subject+' — '+String(x.standard||'').slice(0,120); }).join('\n');
+      }
+    }
+    if(peers&&peers.length){
+      var same=peers.filter(function(x){return x.same_field;}), rest=peers.filter(function(x){return !x.same_field;});
+      var list=same.concat(rest).slice(0,20).map(function(x){ return '· '+String(x.topic||'').slice(0,100); }).join('\n');
+      t+='\n3) 같은 학교·학년 다른 학생에게 이미 배정된 아래 주제와 소재·접근이 겹치지 않는 별개의 주제로 제안하라:\n'+list;
+    }
+    if(bad&&bad.length){ t+='\n4) 직전 시도가 아래 주제와 너무 비슷했다. 완전히 다른 소재로 다시 제안하라: '+bad.join(' / '); }
+    return t;
+  }
 
   // 진로 프로필 인터뷰(자기서술 · 단순 폼)
   var PROFILE_QS=[
@@ -37,35 +58,6 @@
   async function token(){ try{var s=await window.sb.auth.getSession(); return (s&&s.data&&s.data.session)?s.data.session.access_token:'';}catch(e){return '';} }
   async function callPenta(task,payload){ var url=(window.SB_URL||PROJECT_URL)+'/functions/v1/penta-ai'; var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(await token())},body:JSON.stringify({task:task,payload:payload})}); var d=await r.json(); if(!r.ok)throw new Error(d.error||'AI 오류'); return d; }
   async function callCoach(payload){ var url=(window.SB_URL||PROJECT_URL)+'/functions/v1/career-coach'; var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(await token())},body:JSON.stringify(payload||{})}); var d=await r.json(); if(!r.ok)throw new Error(d.error||'AI 평가 오류'); return d; }
-  // ── 코스웨어(옛 엔진) : arche-ai course_lesson + design_items 저장 ────────
-  async function callArche(task,payload){ var url=(window.SB_URL||PROJECT_URL)+'/functions/v1/arche-ai'; var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(await token())},body:JSON.stringify({task:task,payload:payload})}); var d=await r.json(); if(!r.ok)throw new Error(d.error||'AI 오류'); return d; }
-  // 학기 자동판별 (대표님 정의: 1~7월=1학기, 8~12월=2학기)
-  function curSemester(){ try{ var m=(new Date()).getMonth()+1; return (m>=1&&m<=7)?1:2; }catch(e){ return 1; } }
-  function termLabel(grade){ var g=String(grade||''); return (g?g+' ':'')+curSemester()+'학기'; }
-  // 학년별 과목(교과형) — 선택 + 직접입력. 2015/2022 개정 공통 위주.
-  function subjectsFor(grade){ var g=String(grade||'');
-    if(g.indexOf('고')>=0) return ['국어','수학','영어','통합사회','통합과학','한국사','과학탐구실험','물리학','화학','생명과학','지구과학','세계사','사회·문화','생활과 윤리','경제','정치와 법','확률과 통계','미적분','기하','정보','제2외국어','예술(음악·미술)','체육'];
-    if(g.indexOf('중')>=0) return ['국어','수학','영어','과학','사회','역사','도덕','기술·가정','정보','음악','미술','체육','한문','제2외국어','자유학기 주제선택'];
-    return ['국어','수학','영어','과학','사회','통합교과']; }
-  var CHANGCHE=['자율활동','동아리활동','진로활동','봉사활동','독서활동'];
-  // 같은 학원·학교·학년·비슷한 진로 학생과 주제 중복 회피
-  async function otherDesignTitles(stu){ try{
-      var acad=acadId(); if(!acad||!window.sb)return '';
-      var myCareer=(stu.target_major||stu.career||''); var myGrade=String(stu.grade||''); var mySchool=(stu.school||stu.target_school||stu.target_univ||'');
-      if(!myCareer&&!mySchool)return '';
-      var rr=await window.sb.from('students').select('id,grade,career,target_major,school,target_school,target_univ').eq('academy_id',acad).neq('id',stu.id).limit(400);
-      var peers=(rr.data||[]).filter(function(x){ var xc=(x.target_major||x.career||''); var xs=(x.school||x.target_school||x.target_univ||''); return String(x.grade||'')===myGrade && ((myCareer&&xc===myCareer)||(mySchool&&xs===mySchool)); });
-      if(!peers.length)return '';
-      var ids=peers.map(function(x){return x.id;});
-      var di=await window.sb.from('design_items').select('title').in('student_id',ids).limit(80);
-      var titles=Array.from(new Set((di.data||[]).map(function(d){return (d.title||'').trim();}).filter(Boolean))).slice(0,30);
-      if(!titles.length)return '';
-      return '\n\n★★[중복 회피·필수] 같은 학원에서 같은 학년·유사 진로/학교인 다른 학생들이 이미 아래 주제로 설계를 받았다. 주제·소재·접근·탐구방법·목차가 겹치지 않는 완전히 다른 설계를 제시하라:\n'+titles.map(function(t){return '- '+t;}).join('\n'); }catch(e){ return ''; } }
-  async function myDesignItems(sid){ try{ var r=await window.sb.from('design_items').select('*').eq('student_id',sid).order('seq',{ascending:true}); return (r&&r.data)||[]; }catch(e){ return []; } }
-  async function delCourseItem(id){ try{ return await window.sb.from('design_items').delete().eq('id',id); }catch(e){ return {error:e}; } }
-  // 컨설턴트/학부모 설계 방향 저장·불러오기 (student_metrics · course_direction)
-  async function saveDirection(sid, text){ try{ return await window.sb.from('student_metrics').insert({student_id:sid, metric_type:'course_direction', payload:{text:text||''}}); }catch(e){ return {error:e}; } }
-  async function getDirection(sid){ try{ var r=await window.sb.from('student_metrics').select('payload').eq('student_id',sid).eq('metric_type','course_direction').order('measured_at',{ascending:false}).limit(1); return (r.data&&r.data[0]&&r.data[0].payload&&r.data[0].payload.text)||''; }catch(e){ return ''; } }
   async function getProfile(sid){ var r=await window.sb.from('career_profile').select('*').eq('student_id',sid).limit(1); return (r.data&&r.data[0])||null; }
   async function listProfiles(){ var r=await window.sb.from('career_profile').select('*').eq('academy_id',acadId()).order('updated_at',{ascending:false}); return (r&&r.data)||[]; }
   async function listReports(sid){ var r=await window.sb.from('career_report').select('*').eq('student_id',sid).order('created_at',{ascending:false}); return (r&&r.data)||[]; }
@@ -74,8 +66,8 @@
   async function assignWorksheet(sid, title, questions, topic, field){ return window.sb.rpc('assign_career_worksheet',{p_academy:acadId(),p_student:sid,p_title:title||null,p_questions:questions,p_topic:topic||null,p_field:field||null}); }
   async function submitAnswers(sid, reportId, topic, field, answers){ return window.sb.rpc('save_career_report',{p_academy:acadId(),p_student:sid,p_report_id:reportId,p_topic:topic||null,p_field:field||null,p_answers:answers}); }
   async function saveCoaching(id, feedback, status){ return window.sb.rpc('save_career_coaching',{p_id:id,p_feedback:feedback,p_status:status||null}); }
-  async function getIntegrity(sid, rid, stype){ try{ var r=await window.sb.from('writing_integrity').select('*').eq('student_id',String(sid)).eq('source_type',stype||'design').eq('source_id',String(rid)).order('created_at',{ascending:false}).limit(1); return (r.data&&r.data[0])||null; }catch(e){ return null; } }
-  async function getReflection(sid, rid, stype){ try{ var r=await window.sb.from('reflection_snapshots').select('s_before,s_after,self_eval,sri,resilience,c2,ai_predicted,meta_gap').eq('student_id',String(sid)).eq('source_type',stype||'design').eq('source_id',String(rid)).limit(1); return (r.data&&r.data[0])||null; }catch(e){ return null; } }
+  async function getIntegrity(sid, rid){ try{ var r=await window.sb.from('writing_integrity').select('*').eq('student_id',String(sid)).eq('source_type','design').eq('source_id',String(rid)).order('created_at',{ascending:false}).limit(1); return (r.data&&r.data[0])||null; }catch(e){ return null; } }
+  async function getReflection(sid, rid){ try{ var r=await window.sb.from('reflection_snapshots').select('s_before,s_after,self_eval,sri,resilience,c2,ai_predicted,meta_gap').eq('student_id',String(sid)).eq('source_type','design').eq('source_id',String(rid)).limit(1); return (r.data&&r.data[0])||null; }catch(e){ return null; } }
   function reflectionHtml(rf){ if(!rf)return ''; var sbf=rf.s_before||{}, saf=rf.s_after||{}; if(typeof sbf==='string'){try{sbf=JSON.parse(sbf);}catch(_){sbf={};}} if(typeof saf==='string'){try{saf=JSON.parse(saf);}catch(_){saf={};}}
     var pre=(sbf.why||sbf.expect||sbf.curious), post=(saf.changed||saf.learned||saf.reresponse); if(!pre&&!post)return '';
     var h='<div class="rep" style="background:#fff8ee;border-color:#f0dca6"><h4>🪞 자녀의 사전·사후 회고</h4>';
@@ -108,6 +100,7 @@
     +".acb-ovc{max-width:820px;margin:0 auto;background:#eef1f8;border-radius:16px;padding:14px}"
     +".acb-ovx{display:flex;justify-content:flex-end;position:sticky;top:0;z-index:1}.acb-ovx button{border:0;background:#1A237E;color:#fff;border-radius:9px;padding:7px 13px;font-weight:800;cursor:pointer}"
     +".acb .note{font-size:11.5px;color:#8b95a1;margin-top:6px}"
+    +".acb .stdchip{display:inline-block;font-size:11px;font-weight:700;color:#1A237E;background:#eef1ff;border:1px solid #c9d6f5;border-radius:8px;padding:3px 8px;margin:0 5px 5px 0}"
     +".acb .coach{background:#eef4ff;border:1px solid #cfe0ff;border-radius:12px;padding:12px 14px;margin-bottom:12px}.acb .coach .h{font-weight:900;color:#1A237E;font-size:13px;margin-bottom:5px}"
     +".acb .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:acbsp .7s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes acbsp{to{transform:rotate(360deg)}}";
   function injectCss(){ if(!document.getElementById('acb-css')){var s=document.createElement('style');s.id='acb-css';s.textContent=CSS;document.head.appendChild(s);} }
@@ -175,42 +168,19 @@
     if(!sid){ container.innerHTML='<div class="acb"><div class="empty">학생 정보를 불러오지 못했어요.</div></div>'; return; }
     var root=el('<div class="acb"><h2>진로 징검다리</h2><div class="sub">인터뷰를 하면 맞춤 탐구 설계도가 도착해요. 사전 생각 → 직접 작성 → 사후 회고 순으로 진행합니다.</div><div id="cb-body"><div class="empty">불러오는 중…</div></div></div>');
     container.innerHTML=''; container.appendChild(root);
-    var body=root.querySelector('#cb-body'); var profile, reports, ditems=[];
-    try{ profile=await getProfile(sid); reports=await listReports(sid); ditems=(await myDesignItems(sid)).filter(function(d){return d.sent;}); }catch(e){ body.innerHTML='<div class="empty">불러오기 실패: '+esc(e.message||e)+'</div>'; return; }
+    var body=root.querySelector('#cb-body'); var profile, reports;
+    try{ profile=await getProfile(sid); reports=await listReports(sid); }catch(e){ body.innerHTML='<div class="empty">불러오기 실패: '+esc(e.message||e)+'</div>'; return; }
     body.innerHTML='';
     if(profile){
       var pc=el('<div class="card pf"><div class="t">MY 진로 프로필</div><div class="f">관심 분야 · '+esc(profile.field||'—')+'</div><div class="row"><button class="act gh" style="background:rgba(255,255,255,.15);color:#fff">프로필(인터뷰) 수정</button></div></div>');
       pc.querySelector('button').addEventListener('click',function(){ openProfile(container, sid, profile); }); body.appendChild(pc);
-    } else if(!reports.length && !ditems.length){
+    } else {
       var pc0=el('<div class="card"><div class="nm">먼저 진로 인터뷰를 해요 (1회)</div><div class="tp">인터뷰를 제출하면 학부모(선생님)가 맞춤 탐구 설계도를 보내줍니다.</div><div class="row"><button class="act pri">진로 인터뷰 시작</button></div></div>');
       pc0.querySelector('button').addEventListener('click',function(){ openProfile(container, sid, null); }); body.appendChild(pc0);
       body.appendChild(el('<div class="empty">인터뷰를 먼저 완료해 주세요.</div>')); return;
-    } else {
-      // 인터뷰 생략(컨설턴트가 설계 전달) — 인터뷰 안내 대신 바로 워크북 표시
-      body.appendChild(el('<div class="card"><div class="nm">컨설턴트가 설계한 탐구 워크북이 도착했어요</div><div class="tp">인터뷰 없이 선생님이 설계한 탐구입니다. 아래 워크북을 열어 직접 작성해 주세요.</div></div>'));
     }
-    // [자기주도] 학부모가 '학생 자기주도모드'를 켠 자녀만 자가 시작 노출 (학부모 관리모드면 받은 것만 수행)
-    var _selfMode=false; try{ if(window.ArcheSelfDrive){ var _md=await ArcheSelfDrive.load(sid); _selfMode=((_md&&_md.mode)==='student'); } }catch(_e){}
-    if(profile && _selfMode){
-      var sc=el('<div class="card" style="border:1.5px solid #1A237E"><div class="nm">🤖 스스로 새 탐구 시작</div><div class="tp">내 인터뷰(관심사)를 바탕으로 AI가 <b>나만의 탐구 설계도</b>를 만들어줘요. 선생님을 기다리지 않고 바로 시작할 수 있어요. (질문·구조만 · 완성 문장 대필 아님)</div><div class="row"><button class="act pri" id="cb-self">AI로 내 탐구 설계 받기</button></div><div class="note" id="cb-selfmsg" style="margin-top:4px"></div></div>');
-      sc.querySelector('#cb-self').addEventListener('click', async function(){
-        var btn=this, m=sc.querySelector('#cb-selfmsg'); btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>내 탐구 설계 생성 중… (10~25초)';
-        try{
-          var lvl=gradeLevel(stu.grade||profile.grade||'');
-          var fieldWithLv=(profile.field||'')+(stu.grade?(' · [학생: '+stu.grade+' — 이 수준에 맞춰 질문 난이도 조절]'):'');
-          var res=await callPenta('career_worksheet',{interview:(profile.answers||{}), field:fieldWithLv, topic:((profile.answers&&profile.answers.topic_want)||''), grade:(stu.grade||''), level:lvl});
-          var d=JSON.parse(res.text);
-          var qs=(d.questions||[]).map(function(q){ return {q:q.q,hint:q.hint}; }).filter(function(q){return q.q;});
-          if(!qs.length) throw new Error('설계를 만들지 못했어요. 다시 시도해 주세요.');
-          var rr=await window.sb.rpc('self_assign_career_worksheet',{p_student:sid,p_title:(d.title||'나의 탐구'),p_questions:qs,p_topic:(d.topic||''),p_field:(profile.field||'')}); if(rr&&rr.error)throw rr.error;
-          m.style.color='#137a44'; m.textContent='내 탐구 설계도가 준비됐어요! 아래 [받은 탐구 워크북]에서 ✍️ 작성하기를 눌러 시작하세요.';
-          setTimeout(function(){ remount(container,'student'); },1000);
-        }catch(e){ m.style.color='#c0313d'; m.textContent='생성 실패: '+(e.message||e); btn.disabled=false; btn.textContent=_t; }
-      });
-      body.appendChild(sc);
-    }
-    if(reports.length){
     body.appendChild(el('<div class="sect">받은 탐구 워크북</div>'));
+    if(!reports.length){ body.appendChild(el('<div class="empty">아직 도착한 워크북이 없어요.<br>인터뷰를 제출했다면 곧 설계도가 도착합니다 😊</div>')); return; }
     reports.forEach(function(r){
       var st=r.status; var c=el('<div class="card"></div>');
       c.innerHTML='<div class="nm">'+esc(r.title||r.topic||'맞춤 탐구 워크북')+'<span class="badge b-'+esc(st)+'">'+(st==='assigned'?'작성 대기':st==='sent'?'평가 도착':st==='coached'?'코칭 도착':'제출됨')+'</span></div>'+(r.topic?'<div class="tp">'+esc(r.topic)+'</div>':'');
@@ -218,21 +188,6 @@
       var btn=el('<button class="act '+(st==='assigned'?'pri':'gh')+'">'+(st==='assigned'?'✍️ 작성하기':(st==='sent'||st==='coached'?'📊 평가·코칭 보기':'열람'))+'</button>');
       btn.addEventListener('click',function(){ if(st==='assigned')openWorksheet(container, sid, r); else openStudentReport(sid, r); }); row.appendChild(btn); c.appendChild(row); body.appendChild(c);
     });
-    }
-    if(!reports.length && !ditems.length){ body.appendChild(el('<div class="empty">아직 도착한 항목이 없어요. 인터뷰를 제출했다면 곧 설계도가 도착합니다 😊</div>')); }
-    if(ditems.length){ body.appendChild(el('<div class="sect">받은 코스웨어 (교과·창체 탐구)</div>'));
-      ditems.forEach(function(d){ var c=el('<div class="card"></div>'); var submitted=(d.status==='제출'||d.status==='평가완료'||!!d.submitted_at); var draft=(!!d.submission&&!submitted); var evaled=!!d.feedback;
-        c.innerHTML='<div class="nm">'+esc(d.title||d.subject||'탐구 코스웨어')+'<span class="badge '+(evaled?'b-sent':(submitted?'b-submitted':'b-assigned'))+'">'+(evaled?'평가 도착':(submitted?'제출됨':(draft?'작성 중':'작성 대기')))+'</span></div><div class="tp">'+esc([d.subject,d.area,d.sem].filter(Boolean).join(' · '))+'</div>';
-        var det=el('<div style="margin-top:8px"></div>');
-        if(d.goal)det.appendChild(el('<div class="qa"><div class="q">탐구 목적</div><div class="a">'+esc(d.goal)+'</div></div>'));
-        if(d.outline)det.appendChild(el('<div class="qa"><div class="q">탐구 목차 (서론·본론·결론)</div><div class="a" style="white-space:pre-line">'+esc(d.outline)+'</div></div>'));
-        if(d.detail)det.appendChild(el('<div class="qa"><div class="q">수행 가이드</div><div class="a" style="white-space:pre-wrap">'+esc(d.detail)+'</div></div>'));
-        c.appendChild(det);
-        var arow=el('<div class="row"></div>'); var ab=el('<button class="act '+((submitted||evaled)?'gh':'pri')+'">'+(evaled?'📊 평가 보기':(submitted?'📝 내 제출 보기':(draft?'✍️ 이어쓰기':'✍️ 작성하기')))+'</button>');
-        ab.addEventListener('click',function(){ if(submitted||evaled)openCourseFeedback(sid, d); else openCourseWrite(container, sid, d); });
-        arow.appendChild(ab); c.appendChild(arow); body.appendChild(c);
-      });
-    }
   }
   function openProfile(container, sid, prev){
     var ov=ovOpen(); var a=(prev&&prev.answers)||{};
@@ -306,119 +261,6 @@
     (async function(){ try{ var rf=await getReflection(sid, rep.id); var h=rf?reflectionHtml(rf):''; if(h){ var tmp=el('<div>'+h+'</div>'); if(_xb&&_xb.parentNode===card)card.insertBefore(tmp,_xb); else card.appendChild(tmp); } }catch(_e){} })();
   }
 
-  // 코스웨어 학생 작성창 (타이핑DNA 검증 + 사전 회고 → design_items.submission)
-  function openCourseWrite(container, sid, d){
-    var ov=ovOpen();
-    var box=el('<div class="acb"><div class="card"><h2 style="margin:0 0 3px">'+esc(d.title||'탐구 코스웨어')+'</h2><div class="note" style="margin-bottom:6px">설계도(목적·목차)를 참고해 <b>내 생각을 직접</b> 서론·본론·결론으로 작성하세요. 작성 과정(입력 패턴)이 함께 기록돼 <b>본인 작성 검증</b>에 쓰여요.</div></div></div>');
-    var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    var g='<div class="guide"><div style="font-size:12px;font-weight:800;color:#1A237E;margin-bottom:4px">🧭 '+esc(d.title||'')+'</div>';
-    if(d.goal)g+='<div class="gq"><b>탐구 목적</b><div class="gh">'+esc(d.goal)+'</div></div>';
-    if(d.outline)g+='<div class="gq"><b>목차(서론·본론·결론)</b><div class="gh" style="white-space:pre-line">'+esc(d.outline)+'</div></div>';
-    if(d.detail)g+='<div class="gq"><b>수행 가이드</b><div class="gh" style="white-space:pre-line">'+esc(d.detail)+'</div></div>';
-    g+='</div>'; card.insertAdjacentHTML('beforeend', g);
-    card.insertAdjacentHTML('beforeend', '<div id="cw-pre" style="margin:10px 0"></div>');
-    card.insertAdjacentHTML('beforeend', '<div style="font-size:12px;font-weight:800;color:var(--gold,#1A237E);margin:6px 0 4px">✍️ 탐구보고서 작성</div>'
-      +'<div style="border-top:1px dashed var(--line,#dfe3ec);padding-top:8px;font-size:11px;color:var(--ink-mute,#8b95a1);margin-bottom:7px">작성 과정(입력 패턴)이 함께 기록돼 <b>본인 작성 검증</b>에 활용돼요. 이미지·수식도 넣을 수 있어요.</div>'
-      +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
-        +'<label style="cursor:pointer;font-size:12px;color:var(--gold,#3182f6);border:1px solid var(--gold,#3182f6);padding:4px 10px;border-radius:6px;white-space:nowrap">🖼️ 이미지<input type="file" accept="image/*" multiple style="display:none" onchange="if(window.pfInsertImg)pfInsertImg(this)"></label>'
-        +'<button type="button" onclick="if(window.pfOpenMath)pfOpenMath()" style="font-size:12px;color:var(--reach,#3182f6);border:1px solid var(--reach,#3182f6);padding:4px 10px;border-radius:6px;background:transparent;cursor:pointer;white-space:nowrap">∑ 수식</button>'
-        +'<span id="pf-cc" style="font-size:11px;color:var(--ink-mute,#8b95a1)">0자</span></div>');
-    var ed=el('<div class="ed" id="pf-ed" contenteditable="true" data-ph="목차에 따라 서론·본론·결론으로 내가 조사·생각한 내용을 직접 써보세요" style="width:100%;min-height:240px;background:var(--panel-2,#fbfcfe);border:1px solid var(--line,#dfe3ec);border-radius:11px;padding:13px 14px;color:var(--ink,#191f28);font-size:13.5px;line-height:1.9;outline:none;box-sizing:border-box;word-break:keep-all"></div>'); card.appendChild(ed);
-    if(d.submission){ try{ ed.innerHTML=d.submission; }catch(_e){} }
-    function cbEdCount(){ var c=card.querySelector('#pf-cc'); if(!c)return; if(window.pfEdLen){try{c.textContent=pfEdLen()+'자';return;}catch(_e){}} c.textContent=((ed.innerText||ed.textContent||'').length)+'자'; }
-    ed.addEventListener('input', cbEdCount);
-    ed.addEventListener('paste', function(e){ if(window.pfEdPaste){ try{ window.pfEdPaste(e); }catch(_e){} } setTimeout(cbEdCount,30); });
-    cbEdCount();
-    var msg=el('<div class="note"></div>'); card.appendChild(msg);
-    var row=el('<div class="row"><button class="act gh" id="cw-draft">💾 임시저장</button><button class="act pri" id="cw-submit">📤 저장 후 제출</button></div>'); card.appendChild(row);
-    row.querySelector('#cw-draft').addEventListener('click', async function(){
-      var b=this; b.disabled=true; msg.style.color='#6b7688'; msg.textContent='임시저장 중…';
-      try{ var r=await window.sb.from('design_items').update({submission:ed.innerHTML, status:'작성중', updated_at:new Date().toISOString()}).eq('id',d.id).select('id');
-        if(r.error||!(r.data&&r.data.length))throw (r.error||new Error('저장 실패 — 권한/새로고침'));
-        d.submission=ed.innerHTML; d.status='작성중';
-        msg.style.color='#137a44'; msg.textContent='임시저장됨 ✅ (제출 전까지 선생님에게 보이지 않아요)';
-      }catch(e){ msg.style.color='#c0313d'; msg.textContent='임시저장 실패: '+(e.message||e); }
-      b.disabled=false;
-    });
-    try{ window._pfCurSub='course'+(d.id||''); }catch(e){}
-    try{ if(window.ArcheIntegrity) ArcheIntegrity.attach(ed); }catch(e){}
-    try{ if(window.ArcheReflection && window.ArcheReflection.renderPre){ window.ArcheReflection.renderPre(card.querySelector('#cw-pre'), {academyId:acadId(), studentId:sid, sourceType:'course', sourceId:d.id, prefill:null}); } }catch(e){}
-    setTimeout(function(){ try{ed.focus();}catch(_){} },80);
-    row.querySelector('#cw-submit').addEventListener('click', async function(){
-      var html=ed.innerHTML; var t=(ed.innerText||ed.textContent||'').trim();
-      if(t.length<10 && !/<img/i.test(html)){ msg.style.color='#c0313d'; msg.textContent='조금 더 작성한 뒤 제출해 주세요.'; return; }
-      if(!confirm('제출할까요? 제출하면 선생님이 평가·코칭을 드려요.'))return;
-      this.disabled=true; msg.style.color='#6b7688'; msg.textContent='제출 중…';
-      try{ if(window.ArcheIntegrity){ await ArcheIntegrity.assessAndSave({ el:ed, studentId:sid, academyId:acadId(), sourceType:'course', sourceId:d.id, finalText:t, save:true }); } }catch(e){}
-      try{ var r=await window.sb.from('design_items').update({submission:(html||t), submitted_at:new Date().toISOString(), status:'제출', updated_at:new Date().toISOString()}).eq('id',d.id).select('id');
-        if(r.error||!(r.data&&r.data.length))throw (r.error||new Error('저장 실패 — 권한/새로고침'));
-        try{ if(window.sb) window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:sid, recipient:'con', kind:'design', title:'코스웨어 제출', body:'학생이 코스웨어 탐구를 제출했어요. 평가·코칭을 진행해 주세요.', view:(gradeLevel(d.grade)==='goip'?'gdesign':'sr')}); }catch(_e){}
-        msg.style.color='#137a44'; msg.textContent='제출 완료! 🎉 잠시 후 사후 회고가 열려요.';
-        setTimeout(function(){ ov.remove(); remount(container,'student');
-          try{ if(window.archeReflectOverlay){ archeReflectOverlay({ academyId:acadId(), studentId:sid, sourceType:'course', sourceId:d.id, kind:'design', title:d.title||'', reportText:t, banner:{title:'코스웨어 제출 완료', sub:t.length+'자 · 직접 작성 확인됨'} }); } }catch(_e){}
-        },700);
-      }catch(e){ this.disabled=false; msg.style.color='#c0313d'; msg.textContent='제출 실패: '+(e.message||e); }
-    });
-  }
-  function openCourseFeedback(sid, d){
-    var ov=ovOpen(); var box=el('<div class="acb"><div class="card"><h2 style="margin:0 0 6px">'+esc(d.title||'탐구 코스웨어')+'</h2></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    var fb=null; try{ fb=d.feedback?JSON.parse(d.feedback):null; }catch(e){ fb=null; }
-    if(fb) card.insertAdjacentHTML('beforeend', reportHtml(fb));
-    else if(d.feedback) card.insertAdjacentHTML('beforeend', '<div class="rep"><p>'+esc(d.feedback)+'</p></div>');
-    else card.insertAdjacentHTML('beforeend', '<div class="note">아직 평가가 도착하지 않았어요.</div>');
-    if(d.submission) card.insertAdjacentHTML('beforeend', '<div class="qa"><div class="q">✍️ 내 제출</div><div class="a">'+subHtml(d.submission)+'</div></div>');
-    (async function(){ try{ var rf=await getReflection(sid, d.id, 'course'); var h=rf?reflectionHtml(rf):''; if(h)card.insertAdjacentHTML('beforeend', h); }catch(_e){} })();
-    if(window.ArcheExport){ var xb=cwExportBar(d, fb, (window._activeStudent&&window._activeStudent.name)||''); if(xb)card.appendChild(xb); }
-  }
-  // 코스웨어 내보내기 바 (PDF/DOCX/HWPX)
-  function cwExportBar(d, repData, who){ if(!window.ArcheExport)return null;
-    var bar=el('<div class="row" style="margin-top:10px;border-top:1px dashed #e6e9f0;padding-top:10px"></div>');
-    bar.appendChild(el('<div style="width:100%;font-size:11.5px;color:#8b95a1;margin-bottom:4px">📤 내보내기</div>'));
-    var tt=(d.title||'코스웨어 탐구'), ss=((who?who+' · ':'')+[d.subject,d.area,d.sem].filter(Boolean).join(' '));
-    function cbody(){ var rd=(typeof repData==='function')?repData():repData; var h=''; if(rd)h+=reportHtml(rd); if(d.goal)h+='<h3 style="font-size:14px;color:#1A237E;margin:10px 0 3px">탐구 목적</h3><div>'+esc(d.goal)+'</div>'; if(d.outline)h+='<h3 style="font-size:14px;color:#1A237E;margin:10px 0 3px">탐구 목차</h3><div style="white-space:pre-line">'+esc(d.outline)+'</div>'; if(d.detail)h+='<h3 style="font-size:14px;color:#1A237E;margin:10px 0 3px">수행 가이드</h3><div style="white-space:pre-wrap">'+esc(d.detail)+'</div>'; if(d.submission)h+='<h3 style="font-size:14px;color:#1A237E;margin:10px 0 3px">학생 제출</h3>'+subHtml(d.submission); return h; }
-    function mkx(l,c,fn){ var b=el('<button class="act '+c+'">'+l+'</button>'); b.addEventListener('click',fn); return b; }
-    bar.appendChild(mkx('📄 PDF','gh',function(){ ArcheExport.pdf({title:tt,subtitle:ss,html:cbody()}); }));
-    bar.appendChild(mkx('📝 DOCX','mut',function(){ ArcheExport.docx({title:tt,subtitle:ss,html:cbody()}); }));
-    bar.appendChild(mkx('📗 HWPX','mut',function(){ ArcheExport.hwpx({title:tt,subtitle:ss,html:cbody()}); }));
-    return bar; }
-  // 코스웨어 제출물 평가(컨설턴트/학부모)
-  async function openCourseReview(container, d, name, grade){
-    var ov=ovOpen(); var lvl=gradeLevel(grade); var box=el('<div class="acb"><div class="card"></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    card.innerHTML='<h2 style="margin:0 0 4px">'+esc(name||'학생')+' · '+esc(d.title||'코스웨어')+'</h2><div class="note" style="margin-bottom:8px">완성 문장을 대신 써주지 마세요. 강점·깊이·다음 방향 중심으로 평가합니다. · 수준: '+(lvl==='dae'?'고등(대입)':'중등(고입)')+'</div>';
-    if(d.goal)card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">탐구 목적</div><div class="a">'+esc(d.goal)+'</div></div>');
-    if(d.outline)card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">목차</div><div class="a" style="white-space:pre-line">'+esc(d.outline)+'</div></div>');
-    card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">✍️ 학생 제출</div><div class="a">'+(d.submission?subHtml(d.submission):'(없음)')+'</div></div>');
-    try{ var _rf=await getReflection(d.student_id, d.id, 'course'); var _rh=_rf?reflectionHtml(_rf):''; if(_rh)card.insertAdjacentHTML('beforeend', _rh); }catch(_e){}
-    card.insertAdjacentHTML('beforeend','<div class="row"><button class="act gd" id="crai">🤖 AI 평가 리포트 생성</button><button class="act gh" id="crdna">🧬 타이핑DNA 진정성</button></div><div class="note" id="craimsg" style="margin-top:4px"></div><div id="crrep" style="margin-top:8px"></div><div id="crdnabox" style="margin-top:8px"></div>');
-    var repData=null; try{ repData=d.feedback?JSON.parse(d.feedback):null; }catch(e){}
-    if(repData) card.querySelector('#crrep').innerHTML=reportHtml(repData);
-    card.querySelector('#crdna').addEventListener('click', async function(){
-      var mount=card.querySelector('#crdnabox'); if(mount.getAttribute('data-open')==='1'){ mount.innerHTML=''; mount.removeAttribute('data-open'); return; }
-      mount.setAttribute('data-open','1'); mount.innerHTML='<div class="note">불러오는 중…</div>';
-      if(!window.ArcheReportTyping){ mount.innerHTML='<div class="note" style="color:#c0313d">리포트 모듈 미로드</div>'; return; }
-      var wi=await getIntegrity(d.student_id, d.id, 'course');
-      if(!wi){ mount.innerHTML='<div class="note" style="padding:10px 12px;border:1px dashed #dfe3ec;border-radius:8px">이 회차의 진정성 데이터가 없습니다. (작성창에서 제출한 경우 표시)</div>'; return; }
-      var lay=wi.layers||{}, rea=wi.reasons||{}; if(typeof lay==='string'){try{lay=JSON.parse(lay);}catch(_){lay={};}} if(typeof rea==='string'){try{rea=JSON.parse(rea);}catch(_){rea={};}}
-      mount.innerHTML='';
-      try{ ArcheReportTyping.render(mount, { student:{name:name||'학생', grade:grade||''}, source:{title:d.title||'코스웨어', chars:0, minutes:0}, composite:wi.composite, tier:wi.tier||'yellow', layers:lay, reasons:rea, tm:{} }); }
-      catch(e){ mount.innerHTML='<div class="note" style="color:#c0313d">렌더 실패: '+esc(e.message||e)+'</div>'; }
-    });
-    card.querySelector('#crai').addEventListener('click', async function(){ var btn=this,m=card.querySelector('#craimsg'); btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>AI 평가 중…';
-      try{ var qs=(d.outline?String(d.outline).split('\n').filter(Boolean).map(function(x){return {q:x};}):[]);
-        var cr=await callCoach({ questions:qs, answers:stripHtml(d.submission||''), field:(d.subject||''), topic:(d.title||''), name:(name||''), grade:(grade||''), level:lvl });
-        repData={note:cr.note,strengths:cr.strengths,depth:cr.depth,questions:cr.questions,next:cr.next,expression:cr.expression};
-        card.querySelector('#crrep').innerHTML=reportHtml(repData); m.style.color='#137a44'; m.textContent='평가를 생성했어요. 확인 후 회신하세요.';
-      }catch(e){ m.style.color='#c0313d'; m.textContent='AI 평가 실패: '+(e.message||e); } btn.disabled=false; btn.textContent=_t;
-    });
-    card.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:12px"><button class="act dn" id="crsend">학생에게 회신(평가 전달)</button></div><div class="note" id="crmsg" style="margin-top:6px"></div>');
-    card.querySelector('#crsend').addEventListener('click', async function(){ var m=card.querySelector('#crmsg'); if(!repData){ m.style.color='#c0313d'; m.textContent='먼저 AI 평가를 생성하세요.'; return; } this.disabled=true; m.style.color='#6b7688'; m.textContent='회신 중…';
-      try{ var r=await window.sb.from('design_items').update({feedback:JSON.stringify(repData), status:'평가완료', updated_at:new Date().toISOString()}).eq('id',d.id).select('id'); if(r.error||!(r.data&&r.data.length))throw (r.error||new Error('저장 실패'));
-        try{ if(window.sb) window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:d.student_id, recipient:'stu', kind:'design', title:'코스웨어 평가 도착', body:'선생님이 코스웨어 평가를 보냈어요.', view:(lvl==='goip'?'gdesign':'sr')}); }catch(_e){}
-        m.style.color='#137a44'; m.textContent='학생에게 회신했어요 ✅'; setTimeout(function(){ ov.remove(); remount(container,'staff'); },800);
-      }catch(e){ this.disabled=false; m.style.color='#c0313d'; m.textContent='회신 실패: '+(e.message||e); }
-    });
-    if(window.ArcheExport){ var _xb=cwExportBar(d, function(){return repData;}, name); if(_xb)card.appendChild(_xb); }
-  }
   // ── 학부모(컨설턴트) ──────────────────────────────────────────────────
   async function renderStaff(container){
     var root=el('<div class="acb"><h2>진로 징검다리 · 자녀 관리</h2><div class="sub">자녀 인터뷰를 보고 <b>AI 설계도 → 검토·수정 → 전달</b>. 제출물엔 <b>AI 평가 리포트 + 타이핑DNA 진정성</b>으로 확인해요. (대필 아님)</div><div id="cb-staff"><div class="empty">불러오는 중…</div></div></div>');
@@ -429,16 +271,7 @@
     if(window._activeStudent){ names[window._activeStudent.id]=window._activeStudent.name; grades[window._activeStudent.id]=window._activeStudent.grade||''; }
     // [정합성] 대입(dae)/고입(goip) 메뉴별로 해당 track 학생만 표시 (학생 학년 기준)
     if(_track){ profiles=profiles.filter(function(p){ return gradeLevel(grades[p.student_id])===_track; }); reports=reports.filter(function(r){ return gradeLevel(grades[r.student_id])===_track; }); }
-    // [아르케 대상] 진로 징검다리는 중·고 전용 — 초등 제외 (gradeLevel이 초등을 goip로 오분류하므로 명시 제외)
-    function _isElem(id){ return /초/.test(String(grades[id]||'')); }
-    // [정합성] 학부모앱(b2c) 컨설턴트 뷰는 활성 자녀 1명만 — 자녀 데이터 혼재 방지 (학원 b2b는 전체 학생 관리 유지)
-    var _b2cActiveId = (window._isB2C && window._activeStudent) ? window._activeStudent.id : null;
-    profiles = profiles.filter(function(p){ return !_isElem(p.student_id) && (!_b2cActiveId || p.student_id===_b2cActiveId); });
-    reports  = reports.filter(function(r){ return !_isElem(r.student_id) && (!_b2cActiveId || r.student_id===_b2cActiveId); });
-    var subCourse=[]; try{ var _sids=(window._students||[]).map(function(s){return s.id||s.student_id;}).filter(Boolean); if(window._activeStudent&&_sids.indexOf(window._activeStudent.id)<0)_sids.push(window._activeStudent.id);
-      if(_sids.length){ var _dq=await window.sb.from('design_items').select('*').in('student_id',_sids).not('submission','is',null); subCourse=(_dq.data||[]).filter(function(d){ var sub=(d.status==='제출'||d.status==='평가완료'||!!d.submitted_at); return sub && !_isElem(d.student_id) && (!_b2cActiveId || d.student_id===_b2cActiveId) && (!_track || gradeLevel(grades[d.student_id])===_track); }); } }catch(e){}
     host.innerHTML='';
-    if(_b2cActiveId && _isElem(_b2cActiveId)){ host.innerHTML='<div class="empty">진로 징검다리(아르케)는 <b>중·고등 학생 전용</b>이에요. 초등 자녀는 <b>펜타 비전</b> 코스를 이용해 주세요.</div>'; return; }
     host.appendChild(el('<div class="sect">① 인터뷰 완료 — 맞춤 설계도 보내기</div>'));
     if(!profiles.length){ host.appendChild(el('<div class="empty">아직 인터뷰를 완료한 자녀/학생이 없습니다.</div>')); }
     else profiles.forEach(function(p){
@@ -456,80 +289,6 @@
       var row=el('<div class="row"></div>'); var cb=el('<button class="act pri">보고서 · AI 평가 · 회신</button>'); cb.addEventListener('click',function(){ openReview(container, r, names[r.student_id], grades[r.student_id]); });
       row.appendChild(cb); c.appendChild(row); host.appendChild(c);
     });
-    // ③ 코스웨어 설계 (교과·창체 · 목적·주제·목차 서론·본론·결론) — 학원·페어런츠 공용
-    var _profMap={}; profiles.forEach(function(p){ _profMap[p.student_id]=p; });
-    host.appendChild(el('<div class="sect">③ 코스웨어 설계 (교과·창체 탐구)</div>'));
-    var _cwList=(window._students||[]).filter(function(s){ var id=s.id||s.student_id; if(!id)return false; if(_isElem(id)) return false; if(_b2cActiveId && id!==_b2cActiveId) return false; if(_track && gradeLevel(grades[id])!==_track) return false; return true; });
-    if(!_cwList.length){ host.appendChild(el('<div class="empty">등록된 학생이 없습니다.</div>')); }
-    else _cwList.forEach(function(s){ var id=s.id||s.student_id; var nm=s.name||s.student_name; var gr=s.grade||s.student_grade||'';
-      var c=el('<div class="card"><div class="nm">'+esc(nm||'학생')+(gr?' <span class="tp" style="display:inline">· '+esc(gr)+'</span>':'')+(_profMap[id]?' <span class="badge b-sent">인터뷰</span>':'')+'</div><div class="tp">교과/창체 탐구 코스웨어를 설계해 전달합니다. (탐구목적·주제·목차 서론·본론·결론 + 성장 서사 + 학생 간 중복 회피)</div></div>');
-      var row=el('<div class="row"></div>'); var bb=el('<button class="act gd">🧭 코스웨어 설계·전송</button>');
-      bb.addEventListener('click',function(){ openCourseware(container, s, nm, gr, _profMap[id]||null); });
-      row.appendChild(bb); c.appendChild(row); host.appendChild(c);
-    });
-    // ④ 제출된 코스웨어 — 평가·회신
-    host.appendChild(el('<div class="sect">④ 제출된 코스웨어 — 평가·회신</div>'));
-    if(!subCourse.length){ host.appendChild(el('<div class="empty">아직 제출된 코스웨어가 없습니다.</div>')); }
-    else subCourse.forEach(function(d){ var nm=names[d.student_id]||'학생';
-      var c=el('<div class="card"><div class="nm">'+esc(nm)+'<span class="badge '+(d.feedback?'b-sent':'b-submitted')+'">'+(d.feedback?'평가완료':'제출됨')+'</span></div><div class="tp">'+esc([d.subject,d.area,d.title].filter(Boolean).join(' · '))+'</div></div>');
-      var row=el('<div class="row"></div>'); var b=el('<button class="act pri">제출물 · AI 평가 · 회신</button>'); b.addEventListener('click',function(){ openCourseReview(container, d, nm, grades[d.student_id]); });
-      row.appendChild(b); c.appendChild(row); host.appendChild(c);
-    });
-    // ⑤ 메일로 받은 결과물 직접 분석 (앱 미제출 학생용) — 학원(컨설턴트) 전용. 페어런츠앱(_isB2C)에서는 컨설턴트 모드 준비중이므로 숨김.
-    if(!window._isB2C){
-      host.appendChild(el('<div class="sect">⑤ 메일로 받은 결과물 직접 분석 <span style="font-weight:600;color:#8b95a1">· 앱 미제출 학생용</span></div>'));
-      if(!_cwList.length){ host.appendChild(el('<div class="empty">등록된 학생이 없습니다.</div>')); }
-      else _cwList.forEach(function(s){ var id=s.id||s.student_id; var nm=s.name||s.student_name; var gr=s.grade||s.student_grade||'';
-        var c=el('<div class="card"><div class="nm">'+esc(nm||'학생')+(gr?' <span class="tp" style="display:inline">· '+esc(gr)+'</span>':'')+'</div><div class="tp">학생이 앱 제출 대신 <b>메일 등으로 보낸 탐구 결과물</b>을 올려 AI 평가 후 학생에게 전달합니다.</div></div>');
-        var row=el('<div class="row"></div>'); var b=el('<button class="act gd">📩 메일 결과물 분석·전달</button>');
-        b.addEventListener('click',function(){ openMailEval(container, s, nm, gr); });
-        row.appendChild(b); c.appendChild(row); host.appendChild(c);
-      });
-    }
-  }
-  // ⑤ 컨설턴트가 메일로 받은 학생 결과물을 직접 올려 AI 평가 → 학생에게 전달 (앱 제출 경로 없이)
-  async function openMailEval(container, s, name, grade){
-    var ov=ovOpen(); var lvl=gradeLevel(grade); var sid=s.id||s.student_id;
-    var box=el('<div class="acb"><div class="card"></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    card.innerHTML='<h2 style="margin:0 0 4px">'+esc(name||'학생')+' · 메일로 받은 결과물 분석</h2>'
-      +'<div class="note" style="margin-bottom:8px">학생이 앱 제출 대신 <b>메일 등으로 보낸 탐구 결과물</b>을 올려 AI 평가한 뒤 학생에게 전달합니다. 완성 문장 대필이 아니라 <b>강점·깊이·다음 방향</b> 중심 평가입니다. · 수준: '+(lvl==='dae'?'고등(대입)':'중등(고입)')+'</div>'
-      +'<div class="row" style="gap:6px;flex-wrap:wrap"><input id="me-subj" placeholder="과목/영역 (예: 화학Ⅰ · 창체)" style="flex:1;min-width:140px"><input id="me-title" placeholder="탐구 제목" style="flex:2;min-width:180px"></div>'
-      +'<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="file" id="me-file" accept=".pdf,.docx,.txt,.md" style="font-size:12.5px"><button class="act gh" id="me-extract">파일에서 텍스트 추출</button><span class="note" id="me-fmsg"></span></div>'
-      +'<div style="margin-top:8px"><textarea id="me-body" rows="10" placeholder="학생이 보낸 결과물 내용을 붙여넣거나, 위에서 파일을 추출하세요." style="width:100%"></textarea></div>'
-      +'<div class="row" style="margin-top:8px"><button class="act gd" id="me-ai">🤖 AI 평가 리포트 생성</button></div><div class="note" id="me-msg" style="margin-top:4px"></div><div id="me-rep" style="margin-top:8px"></div>'
-      +'<div class="row" style="margin-top:12px"><button class="act dn" id="me-send">📩 학생에게 전달(평가 저장·회신)</button></div><div class="note" id="me-smsg" style="margin-top:6px"></div>';
-    var repData=null;
-    card.querySelector('#me-extract').addEventListener('click', async function(){
-      var fi=card.querySelector('#me-file'); var f=fi&&fi.files[0]; var fm=card.querySelector('#me-fmsg');
-      if(!f){ fm.style.color='#c0313d'; fm.textContent='파일을 선택하세요.'; return; }
-      if(typeof window.extractExtraText!=='function'){ fm.style.color='#c0313d'; fm.textContent='자동 추출 미지원 — 내용을 붙여넣어 주세요.'; return; }
-      fm.style.color='#6b7688'; fm.textContent='추출 중…';
-      try{ var t=await window.extractExtraText(f); if(t&&t.trim()){ card.querySelector('#me-body').value=t.trim().slice(0,15000); fm.style.color='#137a44'; fm.textContent='추출 완료'; var ti=card.querySelector('#me-title'); if(!ti.value)ti.value=f.name.replace(/\.[^.]+$/,''); } else { fm.style.color='#c0313d'; fm.textContent='텍스트를 추출하지 못했어요 — 붙여넣어 주세요.'; } }
-      catch(e){ fm.style.color='#c0313d'; fm.textContent='추출 실패 — 붙여넣어 주세요.'; }
-    });
-    card.querySelector('#me-ai').addEventListener('click', async function(){
-      var btn=this,m=card.querySelector('#me-msg'); var body=(card.querySelector('#me-body').value||'').trim();
-      if(!body){ m.style.color='#c0313d'; m.textContent='결과물 내용을 입력하세요.'; return; }
-      btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>AI 평가 중…';
-      try{ var cr=await callCoach({ questions:[], answers:body, field:(card.querySelector('#me-subj').value||''), topic:(card.querySelector('#me-title').value||''), name:(name||''), grade:(grade||''), level:lvl });
-        repData={note:cr.note,strengths:cr.strengths,depth:cr.depth,questions:cr.questions,next:cr.next,expression:cr.expression};
-        card.querySelector('#me-rep').innerHTML=reportHtml(repData); m.style.color='#137a44'; m.textContent='평가를 생성했어요. 확인 후 전달하세요.';
-      }catch(e){ m.style.color='#c0313d'; m.textContent='AI 평가 실패: '+(e.message||e); } btn.disabled=false; btn.textContent=_t;
-    });
-    card.querySelector('#me-send').addEventListener('click', async function(){
-      var m=card.querySelector('#me-smsg'); if(!repData){ m.style.color='#c0313d'; m.textContent='먼저 AI 평가를 생성하세요.'; return; }
-      var body=(card.querySelector('#me-body').value||'').trim(); var title=(card.querySelector('#me-title').value||'').trim()||'메일 제출 탐구'; var subj=(card.querySelector('#me-subj').value||'').trim();
-      this.disabled=true; m.style.color='#6b7688'; m.textContent='저장·전달 중…';
-      try{
-        var row={ student_id:sid, grade:(grade||null), subject:(subj||null), title:title, submission:body, submitted_at:new Date().toISOString(), status:'평가완료', feedback:JSON.stringify(repData), source:'consultant', analyzed:true, sent:true };
-        var fi=card.querySelector('#me-file'); if(fi&&fi.files[0])row.file_name=fi.files[0].name;
-        var r=await window.sb.from('design_items').insert(row).select('id'); if(r.error)throw r.error;
-        try{ if(window.sb) window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:sid, recipient:'stu', kind:'design', title:'진로 탐구 평가 도착', body:'선생님이 보내주신 탐구 결과물 평가가 도착했어요.', view:(lvl==='goip'?'gdesign':'sr')}); }catch(_e){}
-        try{ await window.sb.rpc('push_parent_item',{p_academy:acadId(),p_student:sid,p_type:'design',p_title:(name||'학생')+' 진로 탐구 평가',p_body:(repData.note||'')+'\n\n※ 학생이 스스로 진행한 진로 탐색 성장 기록이며 생기부 기재용이 아닙니다.',p_data:null,p_link:null}); }catch(_e){}
-        m.style.color='#137a44'; m.textContent='학생에게 전달했어요 ✅';
-        setTimeout(function(){ ov.remove(); remount(container,'staff'); },900);
-      }catch(e){ this.disabled=false; m.style.color='#c0313d'; m.textContent='전달 실패: '+(e.message||e); }
-    });
   }
   function openInterview(p, name){
     var ov=ovOpen(); var a=p.answers||{}; var h='<div class="acb"><div class="card"><h2 style="margin:0 0 8px">'+esc(name||'학생')+' · 진로 인터뷰</h2>';
@@ -539,9 +298,11 @@
   function openBuilder(container, p, name, grade){
     var ov=ovOpen(); var lvl=gradeLevel(grade);
     var box=el('<div class="acb"><div class="card"></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
+    var usedStd=null;   // 이번 설계도가 근거한 성취기준 [{subject,code}]
     card.innerHTML='<h2 style="margin:0 0 4px">'+esc(name||'학생')+' · 맞춤 탐구 설계도 만들기</h2>'
-      +'<div class="note" style="margin-bottom:8px">AI가 인터뷰 기반으로 <b>탐구 질문 설계도 초안</b>을 제안합니다. 검토·수정 후 전달하세요. (AI는 질문만, 대필 아님) · 수준: '+(lvl==='dae'?'고등(대입)':'중등(고입)')+'</div>'
+      +'<div class="note" style="margin-bottom:8px">AI가 인터뷰 기반으로 <b>탐구 질문 설계도 초안</b>을 제안합니다. 검토·수정 후 전달하세요. (AI는 질문만, 대필 아님) · 수준: '+(lvl==='dae'?'고등(대입) · 2022 개정 교과 성취기준 범위':'중등(고입)')+' · 같은 학교·학년 학생과 주제 중복 방지</div>'
       +'<div class="row"><button class="act gd" id="ai">🤖 AI 설계도 초안 생성</button></div>'
+      +'<div id="stdbox" style="margin-top:8px"></div>'
       +'<div style="margin-top:12px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">설계도 제목</div><input id="wtitle" placeholder="예: 우리 동네 분리배출 개선 탐구"></div>'
       +'<div style="margin-top:6px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">탐구 주제(한 줄)</div><input id="wtopic" placeholder="학생 관심 기반 주제"></div>'
       +'<div class="sect" style="margin:12px 0 6px">탐구 질문 (학생이 직접 답할 열린 질문)</div><div id="qlist"></div>'
@@ -550,16 +311,38 @@
     var qlist=card.querySelector('#qlist');
     function addQ(q,hint){ var r=el('<div class="qedit"><textarea rows="2" placeholder="탐구 질문">'+esc(q||'')+'</textarea><input style="margin-top:6px" placeholder="접근 힌트(선택)" value="'+esc(hint||'')+'"><div class="row"><button class="act mut del">삭제</button></div></div>'); r.querySelector('.del').addEventListener('click',function(){r.remove();}); qlist.appendChild(r); }
     function collect(){ var qs=[]; qlist.querySelectorAll('.qedit').forEach(function(r){ var q=r.querySelector('textarea').value.trim(); var h=r.querySelector('input').value.trim(); if(q)qs.push({q:q,hint:h}); }); return qs; }
+    function showStd(items, d){
+      var box2=card.querySelector('#stdbox'); usedStd=null; box2.innerHTML='';
+      if(lvl!=='dae') return;
+      var txt=JSON.stringify(d||{}); var used=[]; (items||[]).forEach(function(x){ if(txt.indexOf(x.code)>=0) used.push({subject:x.subject,code:x.code}); });
+      if(used.length){ usedStd=used; box2.innerHTML='<div class="note" style="margin:0 0 4px;color:#137a44">✅ 근거 성취기준 (DB 2022 개정)</div>'+used.map(function(u){ return '<span class="stdchip">'+esc(u.subject)+' ['+esc(u.code)+']</span>'; }).join(''); }
+      else if(items&&items.length){ var subs={}; items.forEach(function(x){subs[x.subject]=1;}); box2.innerHTML='<div class="note" style="margin:0;color:#b8860b">⚠ 질문에 성취기준 코드가 표기되지 않았어요. 제시 범위: '+esc(Object.keys(subs).join(' · '))+' — 필요하면 다시 생성하세요.</div>'; }
+      else { box2.innerHTML='<div class="note" style="margin:0;color:#b8860b">⚠ 이 분야에 맞는 성취기준을 DB에서 찾지 못했어요(DB 미확인). 교과 연계는 직접 확인해 주세요.</div>'; }
+    }
     addQ('','');
     card.querySelector('#addq').addEventListener('click',function(){ addQ('',''); });
     card.querySelector('#ai').addEventListener('click', async function(){
       var btn=this; btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>생성 중…';
-      try{ var fieldWithLv=(p.field||'')+(grade?(' · [학생: '+grade+' — 이 수준에 맞춰 질문 난이도 조절]'):'');
-        var res=await callPenta('career_worksheet',{interview:p.answers||{}, field:fieldWithLv, topic:(p.answers&&p.answers.topic_want)||'', grade:(grade||''), level:lvl}); var d=JSON.parse(res.text);
+      var m=card.querySelector('#msg'); m.textContent='';
+      try{
+        var pick=null, peers=[];
+        if(lvl==='dae'){ try{ var pr=await window.sb.rpc('topic_std_pick',{p_student:p.student_id,p_field:p.field||'',p_hint:((p.answers&&(p.answers.topic_want||p.answers.q_interest))||'')}); pick=pr&&pr.data; }catch(_e){} }
+        try{ var pe=await window.sb.rpc('topic_peers',{p_student:p.student_id,p_kind:'career',p_ref:null,p_field:p.field||''}); peers=(pe&&pe.data)||[]; }catch(_e){}
+        var items=(pick&&pick.items)||[]; var d=null, bad=[], dupWarn=false;
+        for(var tries=0; tries<3; tries++){
+          var fieldWithLv=(p.field||'')+(grade?(' · [학생: '+grade+' — 이 수준에 맞춰 질문 난이도 조절]'):'')+tgRules(lvl, items, peers, bad);
+          var res=await callPenta('career_worksheet',{interview:p.answers||{}, field:fieldWithLv, topic:(p.answers&&p.answers.topic_want)||'', grade:(grade||''), level:lvl}); d=JSON.parse(res.text);
+          var tt=(d.title||'')+' '+(d.topic||''); var worst=0, hit='';
+          peers.forEach(function(x){ var s=tgSim(tt,x.topic); if(s>worst){ worst=s; hit=x.topic; } });
+          if(worst<0.55){ dupWarn=false; break; }
+          bad.push(String(hit).slice(0,80)); dupWarn=true;
+        }
         if(d.title)card.querySelector('#wtitle').value=d.title; if(d.topic)card.querySelector('#wtopic').value=d.topic;
         qlist.innerHTML=''; (d.questions||[]).forEach(function(q){ addQ(q.q, q.hint); }); if(!(d.questions&&d.questions.length))addQ('','');
-        var m=card.querySelector('#msg'); m.style.color='#137a44'; m.textContent='AI 초안을 불러왔어요. 검토·수정 후 전달하세요.';
-      }catch(e){ var m2=card.querySelector('#msg'); m2.style.color='#c0313d'; m2.textContent='AI 초안 실패: '+(e.message||e); }
+        showStd(items, d);
+        m.style.color=dupWarn?'#b8860b':'#137a44';
+        m.textContent=dupWarn?'AI 초안을 불러왔어요. 다만 같은 학교·학년 학생 주제와 비슷할 수 있으니 주제를 확인해 주세요.':'AI 초안을 불러왔어요. 검토·수정 후 전달하세요.';
+      }catch(e){ m.style.color='#c0313d'; m.textContent='AI 초안 실패: '+(e.message||e); }
       btn.disabled=false; btn.textContent=_t;
     });
     card.querySelector('#send').addEventListener('click', async function(){
@@ -568,129 +351,10 @@
       if(!qs.length){ m.style.color='#c0313d'; m.textContent='질문을 1개 이상 추가하세요.'; return; }
       this.disabled=true;
       try{ var res=await assignWorksheet(p.student_id, title, qs, topic, p.field); if(res&&res.error)throw res.error;
+        try{ await window.sb.rpc('topic_record',{p_student:p.student_id,p_kind:'career',p_ref:null,p_topic:(title+(topic?' / '+topic:'')),p_field:(p.field||''),p_standards:usedStd}); }catch(_e){}
         m.style.color='#137a44'; m.textContent='자녀에게 전달했어요 ✅ 자녀 화면에 "작성 대기"로 나타납니다.';
         setTimeout(function(){ ov.remove(); remount(container,'staff'); },900);
       }catch(e){ this.disabled=false; m.style.color='#c0313d'; m.textContent='전달 실패: '+(e.message||e); }
-    });
-  }
-  // 인터뷰 생략 · 컨설턴트 설계 입력 → AI 탐구주제 생성 → 전달 (학원용 전용)
-  function openBuilderManual(container, p, name, grade){
-    var ov=ovOpen(); var lvl=gradeLevel(grade);
-    var box=el('<div class="acb"><div class="card"></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    card.innerHTML='<h2 style="margin:0 0 4px">'+esc(name||'학생')+' · 컨설턴트 설계 → AI 탐구주제</h2>'
-      +'<div class="note" style="margin-bottom:8px">인터뷰 없이, 컨설턴트가 설계한 <b>탐구 방향·소재·핵심 개념</b>을 입력하면 AI가 <b>탐구주제·질문 설계도</b> 초안을 만듭니다. 검토·수정 후 학생에게 전달하세요. (AI는 질문만 · 대필 아님) · 수준: '+(lvl==='dae'?'고등(대입)':'중등(고입)')+'</div>'
-      +'<div><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">희망 진로·관심 분야</div><input id="mfield" placeholder="예: 데이터·통계 / 생명공학" value="'+esc(p.field||'')+'"></div>'
-      +'<div style="margin-top:8px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">컨설턴트 탐구 설계 (방향·소재·핵심 개념·참고자료)</div><textarea id="mdesign" rows="6" placeholder="예) 통계적 방법으로 지역 미세먼지 데이터를 분석. 회귀·상관 개념 활용, 공공데이터포털 자료 사용, 정책 제언까지 연결."></textarea></div>'
-      +'<div class="row" style="margin-top:10px"><button class="act gd" id="mai">🤖 AI 탐구주제·설계도 생성</button></div>'
-      +'<div style="margin-top:12px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">설계도 제목</div><input id="wtitle" placeholder="예: 지역 미세먼지 데이터 분석 탐구"></div>'
-      +'<div style="margin-top:6px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">탐구 주제(한 줄)</div><input id="wtopic" placeholder="컨설턴트 설계 기반 주제"></div>'
-      +'<div class="sect" style="margin:12px 0 6px">탐구 질문 (학생이 직접 답할 열린 질문)</div><div id="qlist"></div>'
-      +'<div class="row"><button class="act mut" id="addq">＋ 질문 추가</button></div>'
-      +'<div class="row" style="margin-top:12px"><button class="act dn" id="send">학생에게 전달</button></div><div class="note" id="msg" style="margin-top:6px"></div>';
-    var qlist=card.querySelector('#qlist');
-    function addQ(q,hint){ var r=el('<div class="qedit"><textarea rows="2" placeholder="탐구 질문">'+esc(q||'')+'</textarea><input style="margin-top:6px" placeholder="접근 힌트(선택)" value="'+esc(hint||'')+'"><div class="row"><button class="act mut del">삭제</button></div></div>'); r.querySelector('.del').addEventListener('click',function(){r.remove();}); qlist.appendChild(r); }
-    function collect(){ var qs=[]; qlist.querySelectorAll('.qedit').forEach(function(r){ var q=r.querySelector('textarea').value.trim(); var h=r.querySelector('input').value.trim(); if(q)qs.push({q:q,hint:h}); }); return qs; }
-    addQ('','');
-    card.querySelector('#addq').addEventListener('click',function(){ addQ('',''); });
-    card.querySelector('#mai').addEventListener('click', async function(){
-      var btn=this, m=card.querySelector('#msg'); var design=card.querySelector('#mdesign').value.trim(); var fld=card.querySelector('#mfield').value.trim();
-      if(!design){ m.style.color='#c0313d'; m.textContent='컨설턴트 탐구 설계 내용을 입력하세요.'; return; }
-      btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>생성 중…';
-      try{ var fieldWithLv=(fld||'')+(grade?(' · [학생: '+grade+' — 이 수준에 맞춰 질문 난이도 조절]'):'');
-        var interview={ '컨설턴트가 설계한 탐구 방향':design, _source:'consultant' };
-        var res=await callPenta('career_worksheet',{interview:interview, field:fieldWithLv, topic:'', grade:(grade||''), level:lvl}); var d=JSON.parse(res.text);
-        if(d.title)card.querySelector('#wtitle').value=d.title; if(d.topic)card.querySelector('#wtopic').value=d.topic;
-        qlist.innerHTML=''; (d.questions||[]).forEach(function(q){ addQ(q.q, q.hint); }); if(!(d.questions&&d.questions.length))addQ('','');
-        m.style.color='#137a44'; m.textContent='AI 초안을 불러왔어요. 검토·수정 후 전달하세요.';
-      }catch(e){ m.style.color='#c0313d'; m.textContent='AI 초안 실패: '+(e.message||e); }
-      btn.disabled=false; btn.textContent=_t;
-    });
-    card.querySelector('#send').addEventListener('click', async function(){
-      var m=card.querySelector('#msg'); var qs=collect(); var title=card.querySelector('#wtitle').value.trim(); var topic=card.querySelector('#wtopic').value.trim(); var fld=card.querySelector('#mfield').value.trim();
-      if(!title){ m.style.color='#c0313d'; m.textContent='제목을 입력하세요.'; return; }
-      if(!qs.length){ m.style.color='#c0313d'; m.textContent='질문을 1개 이상 추가하세요.'; return; }
-      this.disabled=true;
-      try{ var res=await assignWorksheet(p.student_id, title, qs, topic, fld||p.field); if(res&&res.error)throw res.error;
-        m.style.color='#137a44'; m.textContent='학생에게 전달했어요 ✅ 학생 화면에 "작성 대기"로 나타납니다.';
-        setTimeout(function(){ ov.remove(); remount(container,'staff'); },900);
-      }catch(e){ this.disabled=false; m.style.color='#c0313d'; m.textContent='전달 실패: '+(e.message||e); }
-    });
-  }
-  // 코스웨어 설계 (옛 엔진) : 교과/창체 · 인터뷰/직접설계 → arche-ai course_lesson → design_items
-  function openCourseware(container, stu, name, grade, profile){
-    var ov=ovOpen(); var lvl=gradeLevel(grade); var sid=stu.id||stu.student_id; var _last=null;
-    var box=el('<div class="acb"><div class="card"></div></div>'); var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
-    var subOpts=subjectsFor(grade).map(function(x){return '<option>'+esc(x)+'</option>';}).join('');
-    var chOpts=CHANGCHE.map(function(x){return '<option>'+esc(x)+'</option>';}).join('');
-    card.innerHTML='<h2 style="margin:0 0 4px">'+esc(name||'학생')+' · 코스웨어 설계</h2>'
-      +'<div class="note" style="margin-bottom:8px">출력: <b>탐구목적 · 탐구주제 · 목차(서론·본론·결론)</b> + 성장 서사. '+esc(termLabel(grade))+' 기준 · 같은 학원·학년·진로 학생과 <b>주제 중복 자동 회피</b>'+(profile?' · 학생 인터뷰 자동 반영':'')+'</div>'
-      +'<div class="row" style="gap:6px"><button class="act pri" id="tab-subj">📚 교과형</button><button class="act gh" id="tab-ch">🎨 창체활동</button></div>'
-      +'<div id="pick-subj" style="margin-top:10px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">과목 (선택 또는 직접입력)</div><select id="cw-subj">'+subOpts+'<option value="__custom">+ 직접입력</option></select><input id="cw-subjc" placeholder="과목 직접입력" style="margin-top:6px;display:none"></div>'
-      +'<div id="pick-ch" style="margin-top:10px;display:none"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">창체 영역 (선택 또는 직접입력)</div><select id="cw-ch">'+chOpts+'<option value="__custom">+ 직접입력</option></select><input id="cw-chc" placeholder="동아리/활동명 직접입력" style="margin-top:6px;display:none"></div>'
-      +'<div style="margin-top:10px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">희망 진로·계열</div><input id="cw-field" value="'+esc(stu.career||stu.target_major||(profile&&profile.field)||'')+'" placeholder="예: 데이터·통계 / 생명공학"></div>'
-      +'<div style="margin-top:8px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">컨설턴트/학부모 설계 방향 <span style="font-weight:600;color:#8b95a1">(선택 — 비우면 인터뷰·자료 기반 자동 · 저장하면 다음에 자동 불러옴)</span></div><textarea id="cw-design" rows="4" placeholder="예) 회귀·상관 개념으로 지역 미세먼지 공공데이터를 분석 → 정책 제언까지. (비워도 됨)"></textarea><div class="row" style="margin-top:6px"><button class="act gh" id="cw-savedir">💾 설계 방향 저장</button></div></div>'
-      +'<div class="row" style="margin-top:10px"><button class="act gd" id="cw-gen">🤖 코스웨어 설계 생성</button></div><div class="note" id="cw-msg" style="margin-top:4px"></div>'
-      +'<div id="cw-out" style="margin-top:10px"></div>'
-      +'<div id="cw-list" style="margin-top:14px"></div>';
-    async function loadCwList(){ var box2=card.querySelector('#cw-list'); if(!box2)return; var items=[]; try{ items=await myDesignItems(sid); }catch(e){}
-      if(!items.length){ box2.innerHTML='<div class="note" style="margin-top:6px">아직 보낸 코스웨어가 없어요.</div>'; return; }
-      box2.innerHTML='<div class="sect" style="margin:6px 0 6px">📚 이 학생의 코스웨어 · 성장 순서 ('+items.length+'개)</div>';
-      items.forEach(function(it){ var _sub=(it.status==='제출'||it.status==='평가완료'||!!it.submitted_at); var st=(it.feedback?'평가완료':(_sub?'제출됨':(it.submission?'작성중':(it.sent?'전송됨':'예정'))));
-        var c=el('<div class="card" style="padding:10px 12px"><div class="nm" style="font-size:13px">'+esc((it.seq!=null?it.seq+'. ':'')+(it.title||it.subject||'-'))+' <span class="badge '+(it.feedback?'b-sent':(_sub?'b-submitted':'b-assigned'))+'">'+st+'</span></div><div class="tp">'+esc([it.subject,it.area,it.sem].filter(Boolean).join(' · '))+'</div></div>');
-        var row=el('<div class="row"></div>'); var db=el('<button class="act mut" style="font-size:11px;padding:5px 10px">🗑 삭제</button>');
-        db.addEventListener('click', async function(){ if(!confirm('이 코스웨어를 삭제할까요? 학생 화면에서도 사라지며 복구할 수 없습니다.'))return; db.disabled=true; var r=await delCourseItem(it.id); if(r&&r.error){ db.disabled=false; alert('삭제 실패: '+(r.error.message||r.error)); return; } loadCwList(); try{ remount(container,'staff'); }catch(_e){} });
-        row.appendChild(db); c.appendChild(row); box2.appendChild(c);
-      });
-    }
-    loadCwList();
-    function setTab(k){ card._kind=k; card.querySelector('#pick-subj').style.display=(k==='subject')?'':'none'; card.querySelector('#pick-ch').style.display=(k==='changche')?'':'none'; card.querySelector('#tab-subj').className='act '+(k==='subject'?'pri':'gh'); card.querySelector('#tab-ch').className='act '+(k==='changche'?'pri':'gh'); }
-    card.querySelector('#tab-subj').addEventListener('click',function(){setTab('subject');});
-    card.querySelector('#tab-ch').addEventListener('click',function(){setTab('changche');});
-    setTab('subject');
-    card.querySelector('#cw-subj').addEventListener('change',function(){ card.querySelector('#cw-subjc').style.display=(this.value==='__custom')?'':'none'; });
-    card.querySelector('#cw-ch').addEventListener('change',function(){ card.querySelector('#cw-chc').style.display=(this.value==='__custom')?'':'none'; });
-    (async function(){ try{ var dv=await getDirection(sid); var ta=card.querySelector('#cw-design'); if(dv&&ta&&!ta.value)ta.value=dv; }catch(_e){} })();
-    card.querySelector('#cw-savedir').addEventListener('click', async function(){ var m=card.querySelector('#cw-msg'); var b=this; b.disabled=true; try{ var r=await saveDirection(sid, card.querySelector('#cw-design').value.trim()); if(r&&r.error)throw r.error; m.style.color='#137a44'; m.textContent='설계 방향을 저장했어요 (다음에 자동 불러옴).'; }catch(e){ m.style.color='#c0313d'; m.textContent='저장 실패: '+(e.message||e); } b.disabled=false; });
-    function cwPreview(d){ var outline=Array.isArray(d.outline)?d.outline.join('\n'):(d.outline||'');
-      var detail=(d.detail||'')+(d.method?'\n[탐구방법] '+d.method:'')+(d.standard?'\n[연계 학습요소] '+d.standard:'')+(d.output?'\n[산출물] '+d.output:'')+(d.link?'\n[연결] '+d.link:'');
-      var h='<div class="rep"><h4>🧭 코스웨어 설계도 <span style="font-size:10px;font-weight:600;color:#8b95a1">· 검토·수정 후 전송</span></h4>';
-      h+='<div class="lb">탐구 주제</div><input id="cw-e-title" value="'+esc(d.title||'')+'">';
-      h+='<div class="lb">탐구 목적</div><textarea id="cw-e-goal" rows="2">'+esc(d.goal||'')+'</textarea>';
-      h+='<div class="lb">탐구 목차 (서론·본론·결론)</div><textarea id="cw-e-outline" rows="7">'+esc(outline)+'</textarea>';
-      h+='<div class="lb">수행 가이드·방법·산출물</div><textarea id="cw-e-detail" rows="5">'+esc(detail)+'</textarea>';
-      return h+'</div><div class="row"><button class="act dn" id="cw-send">학생에게 전송</button></div>'; }
-    async function cwSend(){ if(!_last)return; var m=card.querySelector('#cw-msg');
-      var gv=function(id){ var e=card.querySelector(id); return e?String(e.value||'').trim():''; };
-      var title=gv('#cw-e-title')||_last.name;
-      if(!title){ m.style.color='#c0313d'; m.textContent='제목을 입력하세요.'; return; }
-      var row={ student_id:sid, grade:String(grade||''), sem:curSemester()+'학기', subject:(_last.kind==='subject'?_last.name:''), area:_last.area, title:title, goal:gv('#cw-e-goal'), detail:gv('#cw-e-detail'), outline:gv('#cw-e-outline'), seq:_last.seq, status:'예정', sent:true };
-      m.style.color='#6b7688'; m.textContent='전송 중…';
-      try{ var r=await window.sb.from('design_items').insert(row); if(r&&r.error)throw r.error;
-        try{ if(window.sb) window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:sid, recipient:'stu', kind:'design', title:'코스웨어 설계 도착', body:'새 탐구 코스웨어가 도착했어요.', view:(lvl==='goip'?'gdesign':'sr')}); }catch(_e){}
-        m.style.color='#137a44'; m.textContent='전송 완료 ✅ 계속 추가할 수 있어요. (닫으려면 ✕)';
-        card.querySelector('#cw-out').innerHTML=''; _last=null; try{ loadCwList(); remount(container,'staff'); }catch(_e){}
-      }catch(e){ m.style.color='#c0313d'; m.textContent='전송 실패: '+(e.message||e); } }
-    card.querySelector('#cw-gen').addEventListener('click', async function(){
-      var kind=card._kind||'subject'; var m=card.querySelector('#cw-msg'); var name2, area;
-      if(kind==='subject'){ var sv=card.querySelector('#cw-subj').value; name2=(sv==='__custom')?card.querySelector('#cw-subjc').value.trim():sv; area='과세특'; }
-      else { var cv=card.querySelector('#cw-ch').value; name2=(cv==='__custom')?card.querySelector('#cw-chc').value.trim():cv; area=(name2.indexOf('동아리')>=0?'동아리':(name2.indexOf('진로')>=0?'진로':(name2.indexOf('봉사')>=0?'봉사':(name2.indexOf('독서')>=0?'독서':'자율')))); }
-      if(!name2){ m.style.color='#c0313d'; m.textContent=(kind==='subject'?'과목을':'창체 영역을')+' 선택/입력하세요.'; return; }
-      var fld=card.querySelector('#cw-field').value.trim(); var design=card.querySelector('#cw-design').value.trim();
-      if(design){ try{ saveDirection(sid, design); }catch(_e){} }
-      var btn=this; btn.disabled=true; var _t=btn.textContent; btn.innerHTML='<span class="spin"></span>생성 중…'; m.textContent='';
-      try{ var ctxParts=[];
-        if(profile&&profile.answers){ ctxParts.push('[학생 인터뷰]\n'+Object.keys(profile.answers).map(function(k){return k+': '+profile.answers[k];}).join('\n')); }
-        if(design){ ctxParts.push('[컨설턴트/학부모 설계 방향]\n'+design); }
-        var prev=await myDesignItems(sid); var prevTxt=prev.map(function(x){return '· '+(x.subject||x.area||'')+' | '+(x.title||'');}).join('\n');
-        var avoid=await otherDesignTitles(stu);
-        var payload={ kind:(kind==='subject'?'subject':'changche'), name:name2, course:(kind==='subject'?'교과 탐구':'창의적 체험활동'), career:(stu.career||stu.target_major||fld||''), field:fld, target:(lvl==='goip'?(stu.target_school||''):(stu.target_univ||'')), term:termLabel(grade), level:lvl, prev:(prevTxt||'(없음)'), existing:'', context:(ctxParts.join('\n\n')||'(자료 없음 — 진로·과목 기반 설계)'), avoid:avoid };
-        var res=await callArche('course_lesson',payload); var d=JSON.parse(res.text);
-        _last={ d:d, kind:kind, name:name2, area:area, seq:(prev.reduce(function(mx,x){return Math.max(mx,(typeof x.seq==='number'?x.seq:0));},0)+1) };
-        card.querySelector('#cw-out').innerHTML=cwPreview(d);
-        var sb2=card.querySelector('#cw-send'); if(sb2)sb2.addEventListener('click',function(){ cwSend(); });
-        m.style.color='#137a44'; m.textContent='설계 초안이 생성됐어요. 검토 후 전송하세요.';
-      }catch(e){ m.style.color='#c0313d'; m.textContent='생성 실패: '+(e.message||e); }
-      btn.disabled=false; btn.textContent=_t;
     });
   }
   async function openReview(container, r, name, grade){
@@ -751,5 +415,5 @@
     }
   }
 
-  window.ArcheCareerBridge={ mount:mount, version:'4.0' };
+  window.ArcheCareerBridge={ mount:mount, version:'5.0' };
 })();
