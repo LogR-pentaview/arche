@@ -2424,7 +2424,7 @@ window.showLockOverlay = function(prod){
   try{ if(sm && window.ArcheParentHub && ArcheParentHub.renderSample){ host.innerHTML=''; ArcheParentHub.renderSample(host, sm.type, sm.title); } else { host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">이 상품의 샘플 미리보기는 준비 중입니다.</div>'; } }catch(e){ host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">샘플을 불러오지 못했습니다.</div>'; }
 };
 </script>
-<script src="/shared/arche_career_bridge.js?v=4"></script>
+<script src="/shared/arche_career_bridge.js?v=5"></script>
 <script src="/shared/arche_season_picker.js?v=10"></script>
 <script src="/shared/arche_b2c.js?v=3"></script>
 <script src="/shared/arche_b2c_dash.js?v=4"></script>
@@ -6074,12 +6074,37 @@ function perfInterviewUI(a,sub,iv,track){
   h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="perfSaveInterview('+a.id+',\''+track+'\')">✅ 관점 확정 · 다음(학습가이드)</button><button class="btn ghost" style="padding:6px 12px" onclick="perfGenInterview('+a.id+',\''+track+'\')">질문 다시 생성</button><span id="pf-ivm-'+a.id+'" style="font-size:11.5px"></span></div>';
   return h+'</div>';
 }
+/* 수행평가 관점 중복 방지·고교 수준 규칙 (같은 학원·학교·학년(·반) 학생의 확정 관점과 겹치지 않게) */
+function pfTopicRef(a){ return String((a&&a.subject)||'').trim()+'|'+String((a&&a.title)||'').trim(); }
+function pfTBg(t){ t=String(t||'').replace(/[^가-힣a-zA-Z0-9]/g,'').toLowerCase(); var o={}; for(var i=0;i<t.length-1;i++)o[t.substr(i,2)]=1; return o; }
+function pfTSim(x,y){ var A=pfTBg(x),B=pfTBg(y),ka=Object.keys(A),kb=Object.keys(B); if(!ka.length||!kb.length)return 0; var n=0; ka.forEach(function(k){ if(B[k])n++; }); return n/Math.min(ka.length,kb.length); }
+function pfIvLabels(qs){ var out=[]; (qs||[]).forEach(function(q){ (q.options||[]).forEach(function(o){ if(o&&o.label)out.push(String(o.label)); }); }); return out; }
+function pfTopicRules(track,peers,bad){
+  var t='[관점 설계 규칙 — 반드시 지킬 것]\n1) '+(track==='goip'?'중학생':'고등학생')+'이 학교 안에서 수행 가능한 수준의 관점·접근만 제시(대학·논문·전문연구 수준 금지). 과제의 평가 성취기준 범위를 벗어나지 말 것.';
+  var ps=(peers||[]).slice(0,20);
+  if(ps.length){
+    var same=ps.filter(function(x){return x.same_field;}), rest=ps.filter(function(x){return !x.same_field;});
+    t+='\n2) 같은 학교·학년의 다른 학생이 이 과제에서 이미 확정한 관점이다. 이와 겹치지 않도록 선택지의 소재·접근을 구성하라:\n'+same.concat(rest).map(function(x){ return '· '+String(x.topic||'').slice(0,120); }).join('\n');
+  }
+  if(bad&&bad.length)t+='\n3) 직전 시도가 아래와 너무 비슷했다. 완전히 다른 소재·관점으로 다시 구성하라: '+bad.join(' / ');
+  return t+'\n\n';
+}
 async function perfGenInterview(aid,track){
   var m=document.getElementById('pf-ivm-'+aid); var s=perfStu(track); if(m){m.style.color='var(--ink-mute)';m.textContent='관점 설계 질문 생성 중… (10~20초)';}
   var ar=await sb.from('perf_assessments').select('*').eq('id',aid).limit(1); var a=(ar.data&&ar.data[0])||{};
   var ctx=''; try{ ctx=await extraCtx(s.id); }catch(e){}
-  try{ var _stdAI=await pfStdForAI(a); var d=await callAI('perf_interview',{subject:a.subject||'',title:a.title||'',task_body:a.task_body||'',rubric:a.rubric||[],standards:_stdAI,career:(s.career||s.target_major||''),field:(window.majorToField?majorToField(s.target_major):''),target:(track==='goip'?(s.target_school||''):(s.target_univ||'')),context:ctx});
-    var o=JSON.parse(d.text); var iv={questions:o.questions||[],answers:{},done:false};
+  try{ var _stdAI=await pfStdForAI(a);
+    var peers=[]; try{ var _pe=await sb.rpc('topic_peers',{p_student:s.id,p_kind:'perf',p_ref:pfTopicRef(a),p_field:(s.career||s.target_major||'')}); peers=(_pe&&_pe.data)||[]; }catch(_e){}
+    var peerLabs=[]; peers.forEach(function(x){ String(x.topic||'').split(' · ').forEach(function(l){ if(l)peerLabs.push(l); }); });
+    var o=null, bad=[];
+    for(var _t=0;_t<3;_t++){
+      var d=await callAI('perf_interview',{subject:a.subject||'',title:a.title||'',task_body:a.task_body||'',rubric:a.rubric||[],standards:_stdAI,career:(s.career||s.target_major||''),field:(window.majorToField?majorToField(s.target_major):''),target:(track==='goip'?(s.target_school||''):(s.target_univ||'')),context:(pfTopicRules(track,peers,bad)+(ctx||''))});
+      o=JSON.parse(d.text);
+      var labs=pfIvLabels(o.questions); if(!labs.length||!peerLabs.length)break;
+      var hits=0,hitTxt=''; labs.forEach(function(l){ for(var k=0;k<peerLabs.length;k++){ if(pfTSim(l,peerLabs[k])>=0.7){ hits++; hitTxt=peerLabs[k]; break; } } });
+      if(hits/labs.length<0.5)break; bad.push(String(hitTxt).slice(0,80));
+    }
+    var iv={questions:o.questions||[],answers:{},done:false};
     await sb.from('perf_submissions').update({interview:iv}).eq('assessment_id',aid).eq('student_id',s.id); perfStuWork(aid,track);
   }catch(e){ if(m){m.style.color='var(--risk)';m.textContent='생성 실패: '+(e.message||e);} }
 }
@@ -6091,6 +6116,10 @@ async function perfSaveInterview(aid,track){
   if(Object.keys(ans).length<qs.length){ if(m){m.style.color='var(--risk)';m.textContent='모든 질문에 답해 주세요.';} return; }
   iv.answers=ans; iv.done=true;
   await sb.from('perf_submissions').update({interview:iv}).eq('assessment_id',aid).eq('student_id',s.id);
+  try{ var _ar=await sb.from('perf_assessments').select('subject,title,standards').eq('id',aid).limit(1); var _a=(_ar.data&&_ar.data[0])||{};
+    var _labs=qs.map(function(qq,i){ var op=(qq.options||[])[ans[i]]; return op&&op.label?String(op.label):''; }).filter(Boolean).join(' · ');
+    var _codes=(_a.standards||[]).map(function(x){ return x&&x.code?{code:x.code}:null; }).filter(Boolean);
+    await sb.rpc('topic_record',{p_student:s.id,p_kind:'perf',p_ref:pfTopicRef(_a),p_topic:_labs,p_field:(s.career||s.target_major||''),p_standards:_codes}); }catch(_e){}
   if(window.toast)toast('관점을 확정했어요 — 학습가이드를 생성하세요',true); perfStuWork(aid,track);
 }
 function perfGuideStage(a,sub,gd,track){
