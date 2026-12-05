@@ -1269,6 +1269,7 @@
           <select id="giv-student" class="goip-con-only" onchange="givSelectStudent(this.value)" style="padding:7px 10px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:13px;min-width:180px"><option value="">— 학생 선택 —</option></select>
           <select id="giv-school" class="goip-con-only" onchange="givSelectSchool()" style="padding:7px 10px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:13px;min-width:220px"><option value="">— 지원 학교 선택 —</option></select>
           <button class="btn goip-con-only" onclick="runGInterview()">예상 문항 생성</button>
+          <button class="btn goip-con-only" onclick="runGInterview(true)" title="실전 구성 모의면접 세트 — 김포외고: 개별 3문항(독서 1 포함) · 고양외고: 공통 1 + 개별 2" style="background:var(--gold);color:#ffffff">🏁 파이널 문항 생성</button>
           <span id="giv-msg" style="font-size:12px;color:var(--ink-mute)"></span>
         </div>
         <div id="giv-essay-status" class="goip-con-only" style="font-size:12px;margin-top:8px;color:var(--ink-mute)"></div>
@@ -10523,6 +10524,7 @@ window.renderGInterview=async function(){
 };
 /* 차수별 이력 — 같은 학생×학교의 1차·2차·… 문항 세트와 각 학생 답변·코멘트를 누적해서 열람 */
 var GIV_ST_SHORT={draft:'준비 중',sent:'답변 대기',answered:'제출됨',commented:'수정 대기',done:'완료'};
+function givSetLabel(x,i){ var r=x&&x.result; return (r&&r.mode==='final')?('🏁 파이널 '+(r.final_round||'')+'회'):((i+1)+'차 문항'); }
 function gIvPaint(){
   var box=document.getElementById('giv-result'); if(!box)return;
   var all=window._gIvAll||[], cur=window._gIvCur; if(!cur)return;
@@ -10541,7 +10543,7 @@ function gIvTabs(all,view,cur){
     totAns+=ac;
     var on=x.id===view.id;
     h+='<button type="button" onclick="gIvView(\''+esc(x.id)+'\')" style="cursor:pointer;font-size:12px;font-weight:700;padding:6px 12px;border-radius:16px;border:1px solid '+(on?'var(--gold)':'var(--line)')+';background:'+(on?'var(--gold)':'var(--panel-2)')+';color:'+(on?'#fff':'var(--ink-dim)')+'">'
-      +(i+1)+'차 문항 <span style="font-weight:500;opacity:.85">· '+esc(GIV_ST_SHORT[x.status||'draft']||x.status)+' · 답변 '+ac+'/'+tq+(x.created_at?' · '+esc(gefFmtDate(x.created_at)):'')+'</span></button>';
+      +givSetLabel(x,i)+' <span style="font-weight:500;opacity:.85">· '+esc(GIV_ST_SHORT[x.status||'draft']||x.status)+' · 답변 '+ac+'/'+tq+(x.created_at?' · '+esc(gefFmtDate(x.created_at)):'')+'</span></button>';
   });
   if(pend)h+='<span style="font-size:11.5px;color:var(--ink-mute)">다음 차수 문항을 선생님이 준비 중입니다</span>';
   h+='<span style="font-size:11.5px;color:var(--ink-mute);margin-left:auto">누적 '+all.length+'차 · 학생 답변 '+totAns+'개 보존</span></div>';
@@ -10559,7 +10561,7 @@ function gIvFlow(rec,ro){
   var stLabel=isStu?(GIV_ST_STU[st]||st):(GIV_ST[st]||st);
   var stColor=st==='done'?'var(--safe)':(st==='answered'?'var(--gold)':'var(--ink-dim)');
   h+='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">';
-  h+='<span style="font-size:11px;font-weight:700;color:'+stColor+';border:1px solid currentColor;border-radius:12px;padding:2px 10px">'+esc(rec.school_name||'')+' · '+(((window._gIvAll||[]).indexOf(rec)+1)?((window._gIvAll||[]).indexOf(rec)+1)+'차 문항 · ':'')+esc(ro?'지난 기록 ('+(GIV_ST_SHORT[st]||st)+')':stLabel)+((rec.round||1)>1?' · 코멘트 '+((rec.round||1)-1)+'회':'')+'</span>';
+  h+='<span style="font-size:11px;font-weight:700;color:'+stColor+';border:1px solid currentColor;border-radius:12px;padding:2px 10px">'+esc(rec.school_name||'')+' · '+(((window._gIvAll||[]).indexOf(rec)+1)?givSetLabel(rec,(window._gIvAll||[]).indexOf(rec))+' · ':'')+esc(ro?'지난 기록 ('+(GIV_ST_SHORT[st]||st)+')':stLabel)+((rec.round||1)>1?' · 코멘트 '+((rec.round||1)-1)+'회':'')+'</span>';
   if(ro){ /* 지난 차수는 읽기 전용 — 버튼 없음 */ }
   else if(!isStu){
     if(st==='draft')h+='<button class="btn" style="font-size:12px;padding:6px 14px" onclick="gIvSend()">학생에게 전달</button><button class="btn ghost" style="font-size:12px;padding:6px 14px" onclick="gIvDelete()">삭제</button>';
@@ -10684,7 +10686,8 @@ async function givUpdateEssayStatus(skipCard){
   }catch(e){ el.textContent=''; }
 }
 window.givUpdateEssayStatus=givUpdateEssayStatus;
-async function runGInterview(){
+async function runGInterview(isFinal){
+  isFinal=(isFinal===true);
   var m=document.getElementById('giv-msg'),box=document.getElementById('giv-result');
   var s=window._gactive; if(!s){m.style.color='var(--risk)';m.textContent='학생을 선택하세요.';return;}
   var school=document.getElementById('giv-school').value;
@@ -10699,9 +10702,11 @@ async function runGInterview(){
   var _exG=await extraCtx(s.id); if(ctx&&_exG)ctx.record=(ctx.record||'')+_exG;
   if(!ctx||!ctx.record){m.style.color='var(--risk)';m.textContent='저장된 학생 자료가 없습니다 — [학생 자료 입력]에서 먼저 분석·저장하세요.';return;}
   if(window.showAiLoading)showAiLoading();
-  m.textContent='면접 문항 생성 중… (수십 초)';
+  m.textContent=isFinal?'파이널 면접 문항 생성 중… (수십 초)':'면접 문항 생성 중… (수십 초)';
   try{
-    var r=await sb.functions.invoke('arche-goip',{body:{task:'goip_interview',payload:{school_name:school,career:s.career||ctx.career,grade:s.grade||ctx.grade,record_text:ctx.record,student_id:s.id}}});
+    var r=isFinal
+      ? await sb.functions.invoke('arche-goip-final',{body:{payload:{school_name:school,career:s.career||ctx.career,grade:s.grade||ctx.grade,record_text:ctx.record,student_id:s.id}}})
+      : await sb.functions.invoke('arche-goip',{body:{task:'goip_interview',payload:{school_name:school,career:s.career||ctx.career,grade:s.grade||ctx.grade,record_text:ctx.record,student_id:s.id}}});
     var data=r.data,error=r.error;
     if(error&&!data&&error.context&&typeof error.context.json==='function'){ try{ data=await error.context.clone().json(); }catch(_e1){ try{ data=await error.context.json(); }catch(_e2){} } }
     if(error||!data||data.error){
@@ -10709,6 +10714,7 @@ async function runGInterview(){
       m.textContent=(data&&data.need_essay)?('✍️ '+s.name+' 학생의 '+school+' 자소서 초안이 아직 부족합니다. 자소서 '+(data.need_questions||'전체')+'개 문항을 모두 입력·저장하거나, 이 화면의 [최종 완성 자소서 업로드]로 완성본을 등록한 뒤 다시 생성해 주세요.'):esc((data&&data.error)||(error&&error.message)||'생성 실패');
       return;
     }
+    if(isFinal){ m.style.color='var(--safe)';m.textContent='🏁 파이널 '+(data.final_round||'')+'회차 생성 완료 ('+(data.total_items||'')+'문항)'+(data.essay_source==='final'?' · 최종 완성 자소서 반영':'')+' — 검토 후 [학생에게 전달]을 누르세요.'; window._gIvView=null; renderGInterview(); return; }
     m.style.color='var(--safe)';m.textContent='생성 완료'+(data.has_dedicated_data?' (전용 면접 자료 반영)':' (입시요강 기반)')+(data.essay_source==='final'?' · 최종 완성 자소서 반영':'')+(data.used_prev_answers?' · 이전 차수 답변·코멘트 반영('+(data.round_no||'')+'차)':'')+' — 검토 후 [학생에게 전달]을 누르세요.';
     window._gIvView=null;
     renderGInterview();
