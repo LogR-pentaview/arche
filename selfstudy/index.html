@@ -70,9 +70,9 @@
 <script src="/shared/config.js"></script>
 <script src="/shared/supabase.js"></script>
 <script src="/shared/auth.js?v=2"></script>
-<script src="/shared/arche_studyplan.js?v=1"></script>
+<script src="/shared/arche_studyplan.js?v=2"></script>
 <script src="/shared/arche_selfstudy_cam.js?v=1"></script>
-<script src="/shared/arche_selfstudy.js?v=4"></script>
+<script src="/shared/arche_selfstudy.js?v=5"></script>
 <script>
 (function(){
   var STU_DOMAIN='stu.penta-view.com';
@@ -99,12 +99,12 @@
   }
   async function badge(){
     try{
-      var r=await sb.from('app_notifications').select('id',{count:'exact',head:true}).eq('recipient','stu').eq('kind','selfstudy').eq('read',false).eq('student_id',window._activeStudent.id);
+      var r=await sb.from('app_notifications').select('id',{count:'exact',head:true}).eq('recipient','stu').in('kind',['selfstudy','selfstudy_plan']).eq('read',false).eq('student_id',window._activeStudent.id);
       var n=r.count||0, b=$('nbadge'); b.textContent=n; b.style.display=n?'inline-block':'none';
     }catch(e){}
   }
   async function markRead(){
-    try{ await sb.from('app_notifications').update({read:true}).eq('recipient','stu').eq('kind','selfstudy').eq('read',false).eq('student_id',window._activeStudent.id); }catch(e){}
+    try{ await sb.from('app_notifications').update({read:true}).eq('recipient','stu').in('kind',['selfstudy','selfstudy_plan']).eq('read',false).eq('student_id',window._activeStudent.id); }catch(e){}
     $('nbadge').style.display='none';
   }
   setInterval(function(){ if(window._activeStudent&&!document.hidden) badge(); },60000);
