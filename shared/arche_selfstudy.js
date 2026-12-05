@@ -85,6 +85,19 @@
       '.ss .pill{border:1px solid #e5e8eb;background:#fff;border-radius:99px;padding:5px 13px;font-size:12.5px;font-weight:700;color:#4e5968}.ss .pill.on{background:#1F2A44;border-color:#1F2A44;color:#fff}',
       '.ss .lc{border:1.5px solid #e5e8eb;border-radius:14px;padding:12px;background:#fff;text-align:left;width:100%}.ss .lc.on{border-color:#0B7A6B;box-shadow:0 0 0 1px #0B7A6B}.ss .lc.warn{background:#fffaf0;border-color:#f5c451}',
       '.ss .lg{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;margin-top:12px}@media(max-width:900px){.ss .lg{grid-template-columns:1fr}}',
+      '.ss-ov .box.wide{max-width:780px}',
+      '.ss .rp{background:#fff;border:1px solid #e5e8eb;border-radius:14px;padding:18px}',
+      '.ss .rp-k{font-size:12px;font-weight:800;color:#0B7A6B;letter-spacing:.5px}.ss .rp-t{font-size:22px;font-weight:800;margin-top:2px}.ss .rp-p{font-size:12.5px;color:#8b95a1;margin-top:2px}',
+      '.ss .rp h4{font-size:14px;font-weight:800;margin:18px 0 8px}',
+      '.ss .rp .kg{margin-top:14px}.ss .kp .dl{font-size:11px;font-weight:700}.ss .kp .dl.up{color:#12a150}.ss .kp .dl.dn{color:#e8590c}',
+      '.ss .bars{display:flex;align-items:flex-end;gap:4px;height:110px;border-bottom:1px solid #e5e8eb;padding-top:6px}.ss .bars div{flex:1;background:#0B7A6B;border-radius:4px 4px 0 0;min-height:2px;position:relative}.ss .bars div.z{background:#e9ecef}',
+      '.ss .blab{display:flex;gap:4px;margin-top:3px}.ss .blab span{flex:1;text-align:center;font-size:10px;color:#8b95a1;overflow:hidden}',
+      '.ss .stk{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#e9ecef;margin-top:6px}.ss .stk i{display:block;height:100%}',
+      '.ss table.rt{width:100%;border-collapse:collapse;font-size:13px}.ss table.rt th{background:#f4f6f8;text-align:left;padding:7px 9px;font-size:12px}.ss table.rt td{padding:7px 9px;border-top:1px solid #f1f3f5}',
+      '.ss .rp-cm{margin-top:18px;background:#f4fbf9;border:1px solid #bfe3dc;border-radius:12px;padding:14px}.ss .rp-cm b{color:#0B7A6B;font-size:13px}.ss .rp-cm div{white-space:pre-wrap;margin-top:6px;font-size:13.5px;line-height:1.7}',
+      '.ss .rp-note{font-size:11.5px;color:#8b95a1;margin-top:14px}',
+      '.ss .rl{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e5e8eb;background:#fff;border-radius:12px;padding:11px 13px;margin-top:8px;width:100%;text-align:left}.ss .rl:hover{border-color:#0B7A6B}',
+      '.ss .cheer-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
       '.ss .tk{display:flex;gap:10px;align-items:center;background:#f7f9fb;border-radius:10px;padding:10px 12px;margin-top:8px}.ss .tk.done{color:#8b95a1;text-decoration:line-through}.ss .tk input{width:20px;height:20px;accent-color:#0B7A6B}',
     ].join('\n');
     document.head.appendChild(s);
@@ -202,7 +215,7 @@
     function tb(k, on, lab) { return '<button class="tab' + (on ? ' on' : '') + '" onclick="SS.tab(\'' + k + '\')">' + lab + '</button>'; }
     o += '<div class="tabs">' + tb('study', S.tab === 'study', '홈') + tb('plan', S.tab === 'plan', '학습 계획') + tb('ask', inQ, '질문하기' + (S.qs.filter(function (q) { return q.status === 'answered'; }).length ? ' ●' : '')) + tb('rec', S.tab === 'rec', '내 기록') + '</div>';
     if (S.tab === 'plan') { h.innerHTML = o + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
-    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-ans"></div></div>'; await studyInit(); return; }
+    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-ans"></div><div id="ss-cheer"></div></div>'; await studyInit(); return; }
     if (S.tab === 'rec') { h.innerHTML = o + '<div id="ss-rec"></div></div>'; await recInit(); return; }
     if (inQ) o += '<div class="row" style="margin-top:10px;gap:8px"><button class="pill' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">새 질문</button><button class="pill' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
     if (S.tab === 'ask') {
@@ -226,14 +239,15 @@
   /* ----------------------------- 감독자 화면 ----------------------------- */
   function staffTabs(act) {
     function t(k, lab) { return '<button class="tab' + (act === k ? ' on' : '') + '" onclick="SS.stTab(\'' + k + '\')">' + lab + '</button>'; }
-    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '월간 브리핑') + '</div>';
+    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '리포트') + '</div>';
   }
   async function renderStaff() {
     var h = S.host; if (!S.stTab) S.stTab = 'live';
     if (S.stTab !== 'live') stopLive();
     if (S.stTab === 'plan') { h.innerHTML = '<div class="ss">' + staffTabs('plan') + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
-    if (S.stTab === 'ana' || S.stTab === 'brief') {
-      h.innerHTML = '<div class="ss">' + staffTabs(S.stTab) + '<div class="empty"><div style="font-size:30px">🛠️</div><div style="font-weight:800;margin-top:6px">' + (S.stTab === 'ana' ? '학생 분석 지도' : '월간 브리핑') + ' — 준비 중</div><div class="hint" style="margin-top:6px">' + (S.stTab === 'ana' ? '자습 기록과 질문 패턴을 바탕으로 학생별 학습 지도 포인트를 정리합니다. (3단계)' : '한 달간의 자습·질문·계획 달성 기록을 월간 리포트로 만들어 학부모께 전달합니다. (3단계)') + '</div></div></div>'; return;
+    if (S.stTab === 'brief') { await renderReports(); return; }
+    if (S.stTab === 'ana') {
+      h.innerHTML = '<div class="ss">' + staffTabs('ana') + '<div class="empty"><div style="font-size:30px">🛠️</div><div style="font-weight:800;margin-top:6px">학생 분석 지도 — 준비 중</div><div class="hint" style="margin-top:6px">자습 기록과 질문 패턴을 바탕으로 학생별 학습 지도 포인트를 정리합니다. (다음 단계)</div></div></div>'; return;
     }
     if (S.stTab === 'live') { h.innerHTML = '<div class="ss">' + staffTabs('live') + '<div id="ss-live"></div></div>'; startLive(); return; }
     var pr = await sbc().from('selfstudy_participants').select('*, students(id,name,grade,school,withdraw_date)').order('created_at');
@@ -400,7 +414,7 @@
     if (cur && Date.now() - new Date(cur.last_beat_at).getTime() <= 120000) { ST.sid = cur.id; ST.t0 = new Date(cur.started_at).getTime(); ST.manualAway = cur.cur_state === 'away'; ST.hidden = document.hidden; ST.state = curState(); }
     else { ST.sid = null; camStop(); }
     paintStudy();
-    paintKpi(); paintTasks(); paintAns();
+    paintKpi(); paintTasks(); paintAns(); paintCheer();
     if (ST.sid) startTimers();
   }
   /* ----- 내 기록 (최근 7일) ----- */
@@ -413,7 +427,10 @@
     var mx = 1; var sums = days.map(function (d) { var sm = sumLogs(by[d]); if (sm.total > mx) mx = sm.total; return sm; });
     var sq = await sbc().from('selfstudy_questions').select('subject').eq('student_id', window._activeStudent.id);
     var cnt = {}; (sq.data || []).forEach(function (q) { cnt[q.subject] = (cnt[q.subject] || 0) + 1; });
-    box.innerHTML = '<div class="card"><div class="h3">최근 7일 자습 기록</div>' + days.map(function (d, i) {
+    var rr = await sbc().from('selfstudy_reports').select('*').order('period_end', { ascending: false }).limit(30); S.repCache = {};
+    var rlist = rr.data || []; rlist.forEach(function (x) { S.repCache[x.id] = x; });
+    box.innerHTML = '<div class="card"><div class="h3">📄 학습 리포트</div>' + (rlist.length ? rlist.map(function (x) { return reportRow(x); }).join('') : '<div class="hint" style="margin-top:8px">선생님이 발송한 리포트가 여기에 모여요.</div>') + '</div>'
+      + '<div class="card"><div class="h3">최근 7일 자습 기록</div>' + days.map(function (d, i) {
       var sm = sums[i]; return '<div style="margin-top:10px"><div class="row rowb"><b style="font-size:13px">' + d.slice(5).replace('-', '/') + (i === 0 ? ' (오늘)' : '') + '</b><span class="hint">순공 ' + fmtDur(sm.focus) + ' · 전체 ' + fmtDur(sm.total) + (sm.total ? ' · 유지율 ' + holdPct(sm) + '%' : '') + '</span></div>'
         + '<div style="height:9px;background:#edf0f4;border-radius:99px;overflow:hidden;margin-top:4px;display:flex"><span style="width:' + (sm.focus * 100 / mx) + '%;background:#0B7A6B"></span><span style="width:' + ((sm.total - sm.focus) * 100 / mx) + '%;background:#cfd6de"></span></div></div>';
     }).join('') + LEGEND.replace(/<span><i style="background:#e6a700"><\/i>이탈 의심<\/span><span><i style="background:#e0561f"><\/i>졸음 의심<\/span>/, '') .replace('자리 비움·휴식', '그 외(이탈·졸음·휴식)') + '</div>'
@@ -494,6 +511,30 @@
   /* ----------------------------- 동작 ----------------------------- */
   var SS = {
     reload: function () { render(); },
+    openReport: function (id) { var r = S.repCache && S.repCache[id]; if (r) showReportOverlay(r, (window._activeStudent && window._activeStudent.name) || ''); },
+    rpSel: function (sid) { S.rp.sid = sid; S.rp.open = null; render(); },
+    rpKind: function (k) { S.rp.kind = k; render(); },
+    rpOpen: function (id) { S.rp.open = id; render(); },
+    rpBack: function () { S.rp.open = null; render(); },
+    rpBuild: async function () {
+      var R = S.rp, kind = R.kind, s, e, v = function (id) { var el = document.getElementById(id); return el && el.value; };
+      if (kind === 'monthly') { var m = v('rp-m'); if (!/^\d{4}-\d{2}$/.test(m || '')) { toast('대상 월을 선택해 주세요'); return; } var y = +m.slice(0, 4), mo = +m.slice(5); s = m + '-01'; e = ymdL(new Date(y, mo, 0)); }
+      else if (kind === 'weekly') { s = v('rp-s'); if (!s) { toast('주 시작일을 선택해 주세요'); return; } var d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + 6); e = ymdL(d); }
+      else { s = v('rp-s'); e = v('rp-e'); if (!s || !e) { toast('기간을 선택해 주세요'); return; } }
+      var r = await sbc().rpc('ss_report_build', { p_student: R.sid, p_kind: kind, p_start: s, p_end: e }); if (r.error) { fail(r); return; }
+      R.open = r.data; toast('초안을 만들었어요'); render();
+    },
+    rpRefresh: async function () { var r = await sbc().rpc('ss_report_refresh', { p_id: S.rp.open }); if (r.error) { fail(r); return; } toast('수치를 새로 계산했어요'); render(); },
+    rpDraft: function () { var cur = S.repCache[S.rp.open], el = document.getElementById('rp-cm'); if (!cur || !el) return; if (el.value.trim() && !confirm('작성 중인 의견을 초안 문구로 바꿀까요?')) return; el.value = draftComment(cur, S.rp.name || '학생'); },
+    rpPrint: function () { var cur = S.repCache[S.rp.open]; var b = S.host.querySelector('.rp'); if (b) printHTML(b.outerHTML); },
+    rpSave: async function (status) {
+      var el = document.getElementById('rp-cm'), c = el ? el.value : '';
+      if (status === 'published' && !confirm('학부모와 학생이 이 리포트를 볼 수 있게 됩니다. 발송할까요?')) return;
+      if (status === 'draft' && S.repCache[S.rp.open] && S.repCache[S.rp.open].status === 'published' && !confirm('발송을 취소하면 학부모·학생에게 더 이상 보이지 않습니다. 취소할까요?')) return;
+      var r = await sbc().rpc('ss_report_save', { p_id: S.rp.open, p_comment: c, p_status: status }); if (r.error) { fail(r); return; }
+      toast(status === 'published' ? '발송했어요' : '저장했어요'); render();
+    },
+    rpDel: async function () { if (!confirm('이 초안을 삭제할까요?')) return; var r = await sbc().rpc('ss_report_delete', { p_id: S.rp.open }); if (r.error) { fail(r); return; } S.rp.open = null; render(); },
     liveRefresh: function () { paintLive(); },
     liveSel: function (sid) { LV.sel = sid; paintLive(); },
     liveMsg: async function (sid, kind) {
@@ -648,11 +689,11 @@
   };
 
   /* ----------------------------- 답변 도착 알림 (학생) ----------------------------- */
-  var NW = { seen: null, timer: null };
+  var NW = { seen: null, timer: null }; var NWK = ['selfstudy', 'selfstudy_plan', 'selfstudy_report', 'selfstudy_cheer'];
   async function newsCheck() {
     try {
       if (!isStu() || !window._activeStudent || !sbc() || document.hidden) return;
-      var r = await sbc().from('app_notifications').select('id,title,kind,created_at').eq('recipient', 'stu').in('kind', ['selfstudy', 'selfstudy_plan']).eq('read', false).eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(20);
+      var r = await sbc().from('app_notifications').select('id,title,kind,created_at').eq('recipient', 'stu').in('kind', NWK).eq('read', false).eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(20);
       var rows = r.data || []; if (r.error) return;
       var ids = rows.map(function (x) { return x.id; });
       if (NW.seen === null) { NW.seen = ids; if (rows.length) newsBanner(rows[0].title || '새 알림이 있어요', rows.length, rows[0].kind); return; }
@@ -663,7 +704,7 @@
         try { if (window.notifPoll) window.notifPoll(); } catch (e) {}
         var mounted = S.host && document.body.contains(S.host) && S.host.offsetParent !== null;
         var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && S.host && S.host.contains(document.activeElement);
-        if (mounted && !typing && (S.tab === 'study' || S.tab === 'list' || S.tab === 'plan')) render();
+        if (mounted && !typing && (S.tab === 'study' || S.tab === 'list' || S.tab === 'plan' || S.tab === 'rec')) render();
       }
     } catch (e) {}
   }
@@ -675,11 +716,176 @@
     b.onclick = function (ev) {
       b.style.display = 'none'; if (ev.target && ev.target.id === 'ss-news-x') return;
       try { if (window.goView && document.getElementById('v-selfstudy')) goView('selfstudy'); else if (window.show) { var pn = document.getElementById('p-ask'); if (pn) window.show('ask'); } } catch (e) {}
-      S.tab = kind === 'selfstudy_plan' ? 'plan' : 'list'; S.selQ = null; if (S.host && document.body.contains(S.host)) render();
-      sbc().from('app_notifications').update({ read: true }).eq('recipient', 'stu').in('kind', ['selfstudy', 'selfstudy_plan']).eq('read', false).eq('student_id', window._activeStudent.id).then(function () { NW.seen = []; if (window.notifPoll) window.notifPoll(); });
+      S.tab = kind === 'selfstudy_plan' ? 'plan' : kind === 'selfstudy_report' ? 'rec' : kind === 'selfstudy_cheer' ? 'study' : 'list'; S.selQ = null; if (S.host && document.body.contains(S.host)) render();
+      sbc().from('app_notifications').update({ read: true }).eq('recipient', 'stu').in('kind', NWK).eq('read', false).eq('student_id', window._activeStudent.id).then(function () { NW.seen = []; if (window.notifPoll) window.notifPoll(); });
     };
   }
   if (!NW.timer) { NW.timer = setInterval(newsCheck, 20000); setTimeout(newsCheck, 4000); }
+
+  /* ----------------------------- 학습 리포트 (주간·월간·종합) ----------------------------- */
+  var KIND = { weekly: '주간', monthly: '월간', summary: '종합' };
+  function dotDate(d) { return String(d || '').replace(/-/g, '.'); }
+  function periodLabel(r) { return dotDate(r.period_start) + ' ~ ' + dotDate(r.period_end); }
+  function pctDelta(cur, prev) {
+    if (prev == null || !(prev > 0) || cur == null) return '';
+    var d = Math.round((cur - prev) * 100 / prev); if (d === 0) return '<span class="dl">지난 기간과 비슷해요</span>';
+    return '<span class="dl ' + (d > 0 ? 'up' : 'dn') + '">지난 기간 대비 ' + (d > 0 ? '▲' : '▼') + Math.abs(d) + '%</span>';
+  }
+  function ptDelta(cur, prev) {
+    if (prev == null || cur == null) return ''; var d = cur - prev; if (d === 0) return '<span class="dl">지난 기간과 같아요</span>';
+    return '<span class="dl ' + (d > 0 ? 'up' : 'dn') + '">지난 기간 대비 ' + (d > 0 ? '▲' : '▼') + Math.abs(d) + '%p</span>';
+  }
+  function reportRow(r) {
+    return '<button class="rl" onclick="SS.openReport(\'' + r.id + '\')"><span><b>' + KIND[r.kind] + ' 학습 리포트</b><br><span class="hint">' + periodLabel(r) + '</span></span><span class="chip ok">' + (r.published_at ? fdt(r.published_at) + ' 발송' : '보기') + '</span></button>';
+  }
+  function reportHTML(r, name, opts) {
+    var m = r.metrics || {}, p = m.plan || {}, q = m.q || {}, pv = m.prev || {}, tot = m.total_sec || 0, h = '';
+    h += '<div class="rp"><div class="rp-k">' + KIND[r.kind] + ' 학습 리포트</div><div class="rp-t">' + esc(name || '') + '</div><div class="rp-p">' + periodLabel(r) + (opts && opts.draft ? ' · <b style="color:#e8590c">초안 (아직 발송 전)</b>' : '') + '</div>';
+    h += '<div class="kg">'
+      + '<div class="kp"><span>순공 시간</span><b>' + fmtDur(m.focus_sec || 0) + '</b>' + pctDelta(m.focus_sec, pv.focus_sec) + '</div>'
+      + '<div class="kp"><span>자습한 날</span><b>' + (m.days_studied || 0) + ' / ' + (m.days || 0) + '일</b><small>하루 평균 ' + fmtDur(m.avg_focus_per_day_sec || 0) + '</small></div>'
+      + '<div class="kp"><span>학습 자세 유지율</span><b style="color:#0B7A6B">' + (m.hold_pct == null ? '-' : m.hold_pct + '%') + '</b>' + ptDelta(m.hold_pct, pv.hold_pct) + '</div>'
+      + '<div class="kp"><span>계획 달성률</span><b style="color:#1b64da">' + (p.rate == null ? '-' : p.rate + '%') + '</b>' + (p.total ? '<small>' + p.done + ' / ' + p.total + '개 완료</small>' : '<small>확정된 계획 없음</small>') + '</div>'
+      + '<div class="kp"><span>질문</span><b>' + (q.total || 0) + '건</b><small>답변 ' + (q.answered || 0) + '건' + (q.avg_answer_min ? ' · 평균 ' + q.avg_answer_min + '분' : '') + '</small></div>'
+      + '<div class="kp"><span>자습 횟수</span><b>' + (m.sessions || 0) + '회</b></div></div>';
+    var useWeek = (m.days || 0) > 35, arr = useWeek ? (m.weekly || []) : (m.daily || []), mx = 1;
+    arr.forEach(function (x) { if (x.f > mx) mx = x.f; });
+    h += '<h4>' + (useWeek ? '주별' : '일별') + ' 순공 시간</h4><div class="bars">' + arr.map(function (x) { return '<div class="' + (x.f ? '' : 'z') + '" style="height:' + Math.max(2, Math.round(x.f * 100 / mx)) + '%" title="' + (x.d || x.w) + ' · ' + fmtDur(x.f) + '"></div>'; }).join('') + '</div>'
+      + '<div class="blab">' + arr.map(function (x) { return '<span>' + (useWeek ? (x.w || '').slice(5).replace('-', '/') : (x.d || '').slice(8)) + '</span>'; }).join('') + '</div>';
+    if (tot > 0) {
+      function w(v) { return (v * 100 / tot).toFixed(1) + '%'; }
+      h += '<h4>학습 상태 비율</h4><div class="stk"><i style="width:' + w(m.focus_sec) + ';background:#0B7A6B"></i><i style="width:' + w(m.distracted_sec) + ';background:#e6a700"></i><i style="width:' + w(m.drowsy_sec) + ';background:#e0561f"></i><i style="width:' + w(m.away_sec) + ';background:#adb5bd"></i></div>'
+        + '<div class="legend"><span><i style="background:#0B7A6B"></i>학습 중 ' + fmtDur(m.focus_sec) + '</span><span><i style="background:#e6a700"></i>이탈 의심 ' + fmtDur(m.distracted_sec) + '</span><span><i style="background:#e0561f"></i>졸음 의심 ' + fmtDur(m.drowsy_sec) + '</span><span><i style="background:#adb5bd"></i>자리 비움·휴식 ' + fmtDur(m.away_sec) + '</span></div>';
+    }
+    var subs = {}; Object.keys(p.by_subject || {}).forEach(function (k) { subs[k] = 1; }); Object.keys(q.by_subject || {}).forEach(function (k) { subs[k] = 1; });
+    var sk = Object.keys(subs);
+    if (sk.length) h += '<h4>과목별 현황</h4><table class="rt"><tr><th>과목</th><th>계획 완료</th><th>완료한 학습 시간</th><th>질문</th></tr>' + sk.map(function (k) { var ps = (p.by_subject || {})[k] || {}; return '<tr><td>' + esc(k) + '</td><td>' + (ps.total ? ps.done + ' / ' + ps.total + '개' : '-') + '</td><td>' + (ps.minutes_done ? fmtDur(ps.minutes_done * 60) : '-') + '</td><td>' + ((q.by_subject || {})[k] || 0) + '건</td></tr>'; }).join('') + '</table>';
+    if (p.total && p.late) h += '<div class="hint" style="margin-top:8px">기한이 지났지만 체크되지 않은 학습이 ' + p.late + '개 있어요.</div>';
+    if ((m.reflections || []).length) h += '<h4>학생이 남긴 소감</h4>' + m.reflections.map(function (x) { return '<div class="tk"><span><b>' + esc(x.subject) + '</b> · ' + esc(x.title) + '<br><span class="hint">' + esc(x.text) + '</span></span></div>'; }).join('');
+    if (r.comment) h += '<div class="rp-cm"><b>선생님 종합 의견</b><div>' + esc(r.comment) + '</div></div>';
+    h += '<div class="rp-note">※ 학습 상태(이탈·졸음 의심 등)는 카메라·자리 신호로 자동 판정하는 <b>참고 지표</b>이며 실제와 다를 수 있습니다. 순공 시간은 "학습 중"으로 기록된 시간입니다.</div></div>';
+    return h;
+  }
+  function draftComment(r, name) {
+    var m = r.metrics || {}, p = m.plan || {}, q = m.q || {}, pv = m.prev || {}, L = [];
+    L.push(name + ' 학생은 ' + periodLabel(r) + ' 동안 총 ' + fmtDur(m.focus_sec || 0) + ' 순공했고, ' + (m.days_studied || 0) + '일 자습에 참여했습니다.');
+    if (pv.focus_sec > 0) { var d = Math.round(((m.focus_sec || 0) - pv.focus_sec) * 100 / pv.focus_sec); if (d >= 5) L.push('지난 기간보다 순공 시간이 약 ' + d + '% 늘어 꾸준히 성장하고 있습니다.'); else if (d <= -5) L.push('지난 기간보다 순공 시간이 약 ' + Math.abs(d) + '% 줄었습니다. 원인을 함께 살펴보겠습니다.'); }
+    if (p.rate != null) L.push('계획 달성률은 ' + p.rate + '%(' + p.done + '/' + p.total + '개)입니다.' + (p.rate >= 80 ? ' 계획을 성실히 실천했습니다.' : p.rate < 50 ? ' 계획 분량과 시간 배분을 다시 조율해 보겠습니다.' : ''));
+    if (q.total) L.push('질문은 ' + q.total + '건 남겼고 ' + (q.answered || 0) + '건에 답변했습니다. 막히는 부분을 적극적으로 물어보는 점이 좋습니다.');
+    if (m.hold_pct != null && m.hold_pct < 70) L.push('학습 자세 유지율이 ' + m.hold_pct + '%로 다소 낮아, 집중이 흐트러지는 시간대를 함께 점검하겠습니다.');
+    L.push('앞으로도 ' + name + ' 학생이 자기주도적으로 학습할 수 있도록 지도하겠습니다.');
+    return L.join('\n');
+  }
+  function showReportOverlay(r, name, opts) {
+    css(); var ov = document.createElement('div'); ov.className = 'ss-ov'; document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
+    ov.innerHTML = '<div class="box wide ss"><div id="rp-body">' + reportHTML(r, name, opts) + '</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="rp-print">인쇄 / PDF 저장</button><button class="btn pri" id="rp-close">닫기</button></div></div>';
+    ov.querySelector('#rp-close').onclick = function () { ov.remove(); };
+    ov.querySelector('#rp-print').onclick = function () { printHTML(ov.querySelector('#rp-body').innerHTML); };
+  }
+  function printHTML(html) {
+    var w = window.open('', '_blank'); if (!w) { alert('팝업이 차단되어 인쇄 창을 열 수 없어요. 팝업을 허용해 주세요.'); return; }
+    var st = document.getElementById('ss-css'); w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>학습 리포트</title><style>' + (st ? st.textContent : '') + 'body{margin:20px;font-family:sans-serif}.ss .rp{border:0}</style></head><body><div class="ss">' + html + '</div></body></html>');
+    w.document.close(); setTimeout(function () { try { w.print(); } catch (e) {} }, 400);
+  }
+
+  /* 감독 화면: 리포트 탭 */
+  function ymdL(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function rpDefaults() {
+    var t = new Date(); t.setHours(0, 0, 0, 0);
+    var mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7); var sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    var pm = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+    var s90 = new Date(t); s90.setDate(t.getDate() - 90); var e1 = new Date(t); e1.setDate(t.getDate() - 1);
+    return { wk: ymdL(mon), month: pm.getFullYear() + '-' + pad(pm.getMonth() + 1), s: ymdL(s90), e: ymdL(e1) };
+  }
+  async function renderReports() {
+    var h = S.host; S.rp = S.rp || { sid: null, kind: 'weekly', open: null }; var R = S.rp, D = rpDefaults();
+    var pr = await sbc().from('selfstudy_participants').select('student_id, students(id,name,grade)').eq('active', true).is('ended_at', null);
+    var parts = (pr.data || []).filter(function (x) { return x.students; });
+    if (!parts.length) { h.innerHTML = '<div class="ss">' + staffTabs('brief') + '<div class="empty">참여 학생이 없습니다.</div></div>'; return; }
+    if (!R.sid || !parts.some(function (x) { return x.student_id === R.sid; })) { R.sid = parts[0].student_id; R.open = null; }
+    var stu = parts.filter(function (x) { return x.student_id === R.sid; })[0].students; R.name = stu.name;
+    var lr = await sbc().from('selfstudy_reports').select('*').eq('student_id', R.sid).order('created_at', { ascending: false }).limit(50);
+    S.repCache = {}; (lr.data || []).forEach(function (x) { S.repCache[x.id] = x; });
+    var o = '<div class="ss">' + staffTabs('brief');
+    o += '<div class="row" style="margin-top:12px;gap:6px"><span class="hint">학생</span>' + parts.map(function (x) { return '<button class="pill' + (x.student_id === R.sid ? ' on' : '') + '" onclick="SS.rpSel(\'' + x.student_id + '\')">' + esc(x.students.name) + '</button>'; }).join('') + '</div>';
+    var cur = R.open && S.repCache[R.open];
+    if (cur) {
+      o += '<div class="row rowb" style="margin-top:12px"><button class="btn sm" onclick="SS.rpBack()">‹ 목록</button><span class="chip ' + (cur.status === 'published' ? 'ok' : 'gr') + '">' + (cur.status === 'published' ? '발송됨 · ' + fdt(cur.published_at) : '초안') + '</span></div>';
+      o += '<div style="margin-top:10px">' + reportHTML(cur, stu.name, { draft: cur.status !== 'published' }) + '</div>';
+      o += '<div class="card"><div class="h3">선생님 종합 의견</div><textarea id="rp-cm" rows="7" maxlength="2000" style="width:100%;margin-top:8px;border:1px solid #e5e8eb;border-radius:10px;padding:10px;font:inherit;font-size:13px" placeholder="학부모와 학생에게 전달할 종합 의견을 적어 주세요.">' + esc(cur.comment || '') + '</textarea>'
+        + '<div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" onclick="SS.rpDraft()">✍️ 초안 문구 넣기</button>' + (cur.status !== 'published' ? '<button class="btn sm" onclick="SS.rpRefresh()">↻ 수치 새로고침</button>' : '') + '<button class="btn sm" onclick="SS.rpPrint()">인쇄 / PDF</button></div>'
+        + '<div class="row" style="margin-top:12px;gap:8px;justify-content:flex-end">'
+        + (cur.status === 'published' ? '<button class="btn" onclick="SS.rpSave(\'published\')">의견 수정 저장</button><button class="btn warn" onclick="SS.rpSave(\'draft\')">발송 취소(비공개)</button>' : '<button class="btn" onclick="SS.rpSave(\'draft\')">임시 저장</button><button class="btn pri" onclick="SS.rpSave(\'published\')">학부모·학생에게 발송</button><button class="btn warn" onclick="SS.rpDel()">삭제</button>')
+        + '</div><div class="hint" style="margin-top:8px">발송하면 학부모(학원앱)와 학생(독학관리 → 내 기록)이 열람할 수 있고, 학생에게 알림이 갑니다.</div></div></div>';
+      h.innerHTML = o; return;
+    }
+    o += '<div class="card"><div class="h3">새 리포트 만들기 — ' + esc(stu.name) + '</div><div class="row" style="margin-top:8px;gap:6px">'
+      + ['weekly', 'monthly', 'summary'].map(function (k) { return '<button class="pill' + (R.kind === k ? ' on' : '') + '" onclick="SS.rpKind(\'' + k + '\')">' + KIND[k] + ' 리포트</button>'; }).join('') + '</div><div class="row" style="margin-top:10px;gap:8px">';
+    if (R.kind === 'weekly') o += '<span class="hint">주 시작(월요일)</span><input type="date" id="rp-s" value="' + D.wk + '" style="width:auto">';
+    else if (R.kind === 'monthly') o += '<span class="hint">대상 월</span><input type="month" id="rp-m" value="' + D.month + '" style="width:auto">';
+    else o += '<span class="hint">기간</span><input type="date" id="rp-s" value="' + D.s + '" style="width:auto"><span>~</span><input type="date" id="rp-e" value="' + D.e + '" style="width:auto">';
+    o += '<button class="btn pri" onclick="SS.rpBuild()">리포트 만들기</button></div><div class="hint" style="margin-top:6px">자습·질문·계획 기록을 자동 집계해 초안을 만듭니다. 종합 의견을 쓰고 발송하면 학부모·학생에게 공개됩니다.</div></div>';
+    var L = lr.data || [];
+    o += '<div class="card"><div class="h3">' + esc(stu.name) + ' 리포트 (' + L.length + ')</div>' + (L.length ? L.map(function (x) { return '<button class="rl" onclick="SS.rpOpen(\'' + x.id + '\')"><span><b>' + KIND[x.kind] + ' 리포트</b><br><span class="hint">' + periodLabel(x) + '</span></span><span class="chip ' + (x.status === 'published' ? 'ok' : 'gr') + '">' + (x.status === 'published' ? '발송됨' : '초안') + '</span></button>'; }).join('') : '<div class="hint" style="margin-top:8px">아직 만든 리포트가 없어요.</div>') + '</div></div>';
+    h.innerHTML = o;
+  }
+
+  /* 학생: 받은 응원 */
+  async function paintCheer() {
+    var box = document.getElementById('ss-cheer'); if (!box) return;
+    var r = await sbc().from('app_notifications').select('body,created_at').eq('recipient', 'stu').eq('kind', 'selfstudy_cheer').eq('student_id', window._activeStudent.id).order('created_at', { ascending: false }).limit(3);
+    var rows = r.data || []; if (!rows.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card" style="border-color:#f1c85a;background:#fffbea"><div class="h3">💌 부모님의 응원</div>' + rows.map(function (x) { return '<div style="margin-top:8px;font-size:14px">“' + esc(x.body || '') + '” <span class="hint">' + fdt(x.created_at) + '</span></div>'; }).join('') + '</div>';
+  }
+
+  /* ----------------------------- 학부모: 실시간 + 응원 + 리포트 ----------------------------- */
+  window.openSelfStudyParent = async function (stu) {
+    css(); if (!sbc() || !stu) return;
+    var ov = document.createElement('div'); ov.className = 'ss-ov'; document.body.appendChild(ov);
+    var tab = 'live', timer = null;
+    function close() { if (timer) clearInterval(timer); ov.remove(); }
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    var PRESET = ['오늘도 화이팅! 💪', '힘든데 잘하고 있어 ❤️', '끝나고 맛있는 거 먹자 🍗', '물 한 잔 마시고 천천히 하자 😊'];
+    async function paintLiveBox() {
+      var box = ov.querySelector('#pv-live'); if (!box) return;
+      var r = await sbc().rpc('ss_parent_live', { p_student: stu.id });
+      if (r.error) { box.innerHTML = '<div class="empty">' + esc(r.error.message || '불러오지 못했습니다.') + '</div>'; ov.querySelector('#pv-cheer') && (ov.querySelector('#pv-cheer').style.display = 'none'); return; }
+      var x = r.data || {}, st = x.online ? (STATE[x.cur_state] || STATE.focus) : ['자습 안 함', 'gr'], tot = (x.focus_sec || 0) + (x.distracted_sec || 0) + (x.drowsy_sec || 0) + (x.away_sec || 0), pc = tot ? Math.round(x.focus_sec * 100 / tot) : null;
+      var logs = (x.strip || []);
+      box.innerHTML = '<div class="row rowb"><div><div style="font-size:18px;font-weight:800">' + esc(x.name || stu.name || '') + ' <span class="hint">' + esc(x.grade || '') + '</span></div><div class="hint">' + hm(new Date()) + ' 기준 · 30초마다 자동 갱신</div></div><span class="chip ' + st[1] + '" style="font-size:13px">' + st[0] + '</span></div>'
+        + (x.online ? '<div style="margin-top:6px;font-size:13px;color:#4e5968">지금 자습 ' + Math.round((x.session_sec || 0) / 60) + '분째입니다.</div>' : '<div style="margin-top:6px;font-size:13px;color:#4e5968">지금은 자습 중이 아니에요.</div>')
+        + '<div class="kg"><div class="kp"><span>오늘 순공</span><b>' + fmtDur(x.focus_sec || 0) + '</b></div><div class="kp"><span>학습 자세 유지율</span><b style="color:#0B7A6B">' + (pc == null ? '-' : pc + '%') + '</b></div>'
+        + '<div class="kp"><span>오늘 할 일</span><b>' + (x.task_total ? x.task_done + ' / ' + x.task_total : '-') + '</b><small>' + (x.task_total ? '완료 / 전체' : '예정된 학습 없음') + '</small></div>'
+        + '<div class="kp"><span>이탈·졸음 의심</span><b style="font-size:17px">' + fmtDur((x.distracted_sec || 0) + (x.drowsy_sec || 0)) + '</b></div></div>'
+        + '<div class="card"><div class="h3">최근 60분</div>' + stripHTML(logs) + LEGEND + '</div>'
+        + '<div class="rp-note">※ 학습 상태는 카메라·자리 신호로 자동 판정하는 참고 지표입니다. 이탈·졸음 의심은 오판일 수 있으니, 걱정되는 경우 학원 선생님께 먼저 확인해 보세요. 영상은 저장되지 않습니다.</div>';
+    }
+    function paintTab() {
+      var body = ov.querySelector('#pv-body'); if (timer) { clearInterval(timer); timer = null; }
+      ov.querySelectorAll('.pv-tab').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab); });
+      if (tab === 'live') {
+        body.innerHTML = '<div id="pv-live"><div class="hint">불러오는 중…</div></div><div id="pv-cheer" class="card"><div class="h3">💌 응원 메시지 보내기</div><div class="hint" style="margin-top:2px">자녀의 독학관리 화면에 알림으로 전달돼요. (하루 20건까지)</div><div class="cheer-chips">'
+          + PRESET.map(function (t, k) { return '<button class="pill" data-k="' + k + '">' + esc(t) + '</button>'; }).join('') + '</div><div class="row" style="margin-top:10px;gap:8px"><input type="text" id="pv-ci" maxlength="100" placeholder="직접 적어 보내기 (100자 이내)" style="flex:1"><button class="btn pri" id="pv-cs">보내기</button></div></div>';
+        paintLiveBox(); timer = setInterval(function () { if (!document.body.contains(ov)) { clearInterval(timer); return; } if (!document.hidden) paintLiveBox(); }, 30000);
+        async function send(t) { var rr = await sbc().rpc('ss_parent_cheer', { p_student: stu.id, p_body: t }); if (rr.error) { alert(rr.error.message || '보내지 못했습니다.'); return; } toast('응원을 보냈어요 💌'); ov.querySelector('#pv-ci').value = ''; }
+        body.querySelectorAll('.cheer-chips .pill').forEach(function (b) { b.onclick = function () { send(PRESET[+b.getAttribute('data-k')]); }; });
+        body.querySelector('#pv-cs').onclick = function () { var t = (body.querySelector('#pv-ci').value || '').trim(); if (!t) { toast('응원 메시지를 적어 주세요'); return; } send(t); };
+      } else {
+        body.innerHTML = '<div class="hint">불러오는 중…</div>';
+        sbc().from('selfstudy_reports').select('*').eq('student_id', stu.id).order('period_end', { ascending: false }).limit(50).then(function (rr) {
+          var L = rr.data || []; S.repCache = {}; L.forEach(function (x) { S.repCache[x.id] = x; });
+          body.innerHTML = L.length ? L.map(function (x) { return '<button class="rl" data-id="' + x.id + '"><span><b>' + KIND[x.kind] + ' 학습 리포트</b><br><span class="hint">' + periodLabel(x) + '</span></span><span class="chip ok">' + (x.published_at ? fdt(x.published_at) + ' 발송' : '보기') + '</span></button>'; }).join('') : '<div class="empty">아직 발송된 리포트가 없어요.<br><span class="hint">선생님이 주간·월간·종합 리포트를 발송하면 여기에 나타나요.</span></div>';
+          body.querySelectorAll('.rl').forEach(function (b) { b.onclick = function () { showReportOverlay(S.repCache[b.getAttribute('data-id')], stu.name); }; });
+        });
+      }
+    }
+    ov.innerHTML = '<div class="box wide ss"><div class="row rowb"><h3 style="margin:0">📚 독학관리 · ' + esc(stu.name || '') + '</h3><button class="btn" id="pv-x">닫기</button></div>'
+      + '<div class="tabs" style="margin-top:10px"><button class="tab pv-tab on" data-t="live">실시간 현황</button><button class="tab pv-tab" data-t="rep">학습 리포트</button></div><div id="pv-body"></div></div>';
+    ov.querySelector('#pv-x').onclick = close;
+    ov.querySelectorAll('.pv-tab').forEach(function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); paintTab(); }; });
+    paintTab();
+  };
 
   /* ----------------------------- 마운트 ----------------------------- */
   window.SS = SS;
