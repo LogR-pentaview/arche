@@ -64,6 +64,7 @@
   function baseList(){ var l=S.mentees; if(isMgr()&&S.filter) l=l.filter(function(m){return m.mentor_uid===S.filter;}); return l; }
   function mineList(){
     var b=baseList();
+    if(S.embed) return b.filter(isSS);   // 독학관리 메뉴 안에 들어간 스케줄러: 독학관리 참여 학생만
     if(!S.ssN&&S.grp==='ss') return b;   // 독학관리 학생이 없으면 구분 없이 전체
     if(S.grp==='plain') return b.filter(function(m){return !isSS(m);});
     if(S.grp==='ss') return b.filter(isSS);
@@ -73,7 +74,7 @@
   function grpSave(){ try{ localStorage.setItem('spl_grp',S.grp); }catch(e){} }
   function grpTabs(){
     var b=baseList(), n=b.length, nss=b.filter(isSS).length;
-    if(!S.ssN) return '';   // 독학관리 참여 학생이 한 명도 없으면 구분 탭을 보여주지 않음
+    if(S.embed||!S.ssN) return '';   // 독학관리 메뉴 안이거나 독학관리 참여 학생이 한 명도 없으면 구분 탭을 보여주지 않음
     function t(k,label,c){ return '<button class="btn sm'+(S.grp===k?' pri':'')+'" onclick="SPL.grp(\''+k+'\')">'+label+' '+c+'</button>'; }
     return '<div class="row" style="gap:6px;margin-top:8px">'+t('plain','일반',n-nss)+t('ss','📚 독학관리',nss)+t('all','전체',n)+'</div>';
   }
@@ -675,16 +676,16 @@
       +'<div class="kpi"><b>'+(tot?Math.round(dn*100/tot):0)+'%</b><span>확정 계획 평균 달성률</span></div>'
       +'<div class="kpi"><b style="color:'+(lateTot?'#e8590c':'#12a150')+'">'+lateTot+'개</b><span>기한 지난 미완료</span></div></div>';
     if(alerts.length) o+='<div class="alert"><div style="font-size:18px">🔔</div><div><b>확인이 필요한 항목</b><br>'+alerts.join('<br>')+'</div></div>';
-    o+='<div class="mgrid"><div><div class="row rowb" style="margin-top:4px"><div class="h3">관리 대상 학생</div>'+(S.grp==='ss'&&S.ssN?'':'<button class="btn sm" onclick="SPL.addMentee()">+ 학생 추가</button>')+'</div>';
+    o+='<div class="mgrid"><div><div class="row rowb" style="margin-top:4px"><div class="h3">관리 대상 학생</div>'+((S.embed||(S.grp==='ss'&&S.ssN))?'':'<button class="btn sm" onclick="SPL.addMentee()">+ 학생 추가</button>')+'</div>';
     o+=grpTabs();
-    if(S.grp==='ss'&&S.ssN) o+='<div class="hint" style="margin-top:8px">독학관리 참여 학생이에요. 참여 지정·해제는 [독학관리] 메뉴에서 해요.</div>';
+    if(!S.embed&&S.grp==='ss'&&S.ssN) o+='<div class="hint" style="margin-top:8px">독학관리 참여 학생이에요. 참여 지정·해제는 [독학관리] 메뉴에서 해요.</div>';
     if(isMgr()&&S.cands.length>1){
       var owners={}; S.mentees.forEach(function(m){owners[m.mentor_uid]=1;});
       o+='<select style="margin-top:8px;width:100%;border:1px solid #e5e8eb;border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px" onchange="SPL.filter(this.value)"><option value="">담당 강사: 전체</option>'
         +S.cands.filter(function(c){return owners[c.uid];}).map(function(c){return '<option value="'+c.uid+'"'+(S.filter===c.uid?' selected':'')+'>'+esc(c.name)+'</option>';}).join('')+'</select>';
     }
     o+='<div class="sl">';
-    if(!mine.length) o+='<div class="empty" style="margin-top:0;padding:22px 12px"><div class="hint">'+(S.grp==='ss'&&S.ssN?'독학관리 참여 학생이 없습니다.':'관리 대상 학생이 없습니다.<br>[+ 학생 추가]로 지정해 주세요.')+'</div></div>';
+    if(!mine.length) o+='<div class="empty" style="margin-top:0;padding:22px 12px"><div class="hint">'+((S.embed||(S.grp==='ss'&&S.ssN))?'독학관리 참여 학생이 없습니다.<br>[+ 참여 학생 지정]으로 먼저 지정해 주세요.':'관리 대상 학생이 없습니다.<br>[+ 학생 추가]로 지정해 주세요.')+'</div></div>';
     mine.forEach(function(m){
       var p=S.plans[m.student_id], it=p?(S.items[p.id]||[]):[], r=rate(it), l=lateItems(p,it).length;
       o+='<button class="si'+(S.sel===m.student_id?' on':'')+'" onclick="SPL.pick(\''+m.student_id+'\')"><div class="nm"><span>'+esc(m.students.name)+' <small style="color:#8b95a1;font-weight:600">'+esc(m.students.grade||'')+'</small>'+(isSS(m)?' <small class="ssb">📚 독학</small>':'')+'</span>'+(l?'<span class="badge">'+l+'</span>':'')+'</div>'
@@ -990,7 +991,7 @@
   window.SPL=SPL;
   window.mountStudyPlanner=function(host){
     if(!host) return; css();
-    grpLoad(); S.host=host; S.form=null; S.busy=false; S.vs=null; S.mv=false; S.nw=false; S.ns=null; S.finishing=false; S.nextNote=null;
+    S.embed=(host.id==='ss-plan'); if(!S.embed) grpLoad(); S.host=host; S.form=null; S.busy=false; S.vs=null; S.mv=false; S.nw=false; S.ns=null; S.finishing=false; S.nextNote=null;
     if(!sbc()){ host.innerHTML='<div class="spl"><div class="empty">DB 연결 전입니다. 새로고침 해주세요.</div></div>'; return; }
     host.innerHTML='<div class="spl"><div class="hint" style="padding:14px">불러오는 중…</div></div>';
     render();

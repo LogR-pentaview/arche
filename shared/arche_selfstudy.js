@@ -240,7 +240,8 @@
   /* ----------------------------- 감독자 화면 ----------------------------- */
   function staffTabs(act) {
     function t(k, lab) { return '<button class="tab' + (act === k ? ' on' : '') + '" onclick="SS.stTab(\'' + k + '\')">' + lab + '</button>'; }
-    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '리포트') + '</div>';
+    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '리포트')
+      + (isAdmin() ? '<button class="btn sm pri" style="margin-left:auto" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div>';
   }
   /* ----------------------------- 학생 분석 지도 (감독자) ----------------------------- */
   var AN_DOW = ['', '월', '화', '수', '목', '금', '토', '일'];
@@ -387,7 +388,7 @@
     if (!S.selPart || !S.parts.some(function (p) { return p.id === S.selPart; })) S.selPart = S.parts[0] ? S.parts[0].id : null;
     var part = S.parts.filter(function (p) { return p.id === S.selPart; })[0];
     var o = '<div class="ss">' + staffTabs('ask') + '<div class="hint" style="font-weight:800;letter-spacing:1px;color:#1b64da">SELF STUDY · SUPERVISOR</div><div style="font-size:22px;font-weight:800;margin:2px 0 4px">독학 관리 — 질문·답변</div>'
-      + '<div class="row rowb"><div style="color:#4e5968;font-size:13px">참여 학생의 질문에 답변하고, 과목별 질문 현황을 확인합니다.</div><div class="row"><button class="btn sm" onclick="SS.reload()">↻ 새로고침</button>' + (isAdmin() ? '<button class="btn sm pri" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div></div>';
+      + '<div class="row rowb"><div style="color:#4e5968;font-size:13px">참여 학생의 질문에 답변하고, 과목별 질문 현황을 확인합니다.</div><div class="row"><button class="btn sm" onclick="SS.reload()">↻ 새로고침</button></div></div>';
     if (isAdmin()) o += purgePanel();
     o += '<div class="grid"><div>';
     if (!S.parts.length) o += '<div class="empty">참여 학생이 없습니다.' + (isAdmin() ? '<br>[+ 참여 학생 지정]으로 시작하세요.' : '') + '</div>';
@@ -767,6 +768,9 @@
 
   /* ----------------------------- 참여 학생 지정(원장·매니저) ----------------------------- */
   async function openAddPart() {
+    // 어느 탭에서 열어도 동작하도록 참여자·감독자 후보를 필요할 때 직접 불러온다
+    { var pq = await sbc().from('selfstudy_participants').select('id,student_id'); if (!pq.error) S.parts = pq.data || []; else if (!S.parts) S.parts = []; }
+    if (!S.cands) { var cq = await sbc().rpc('sp_mentor_candidates'); S.cands = cq.data || []; }
     var have = {}; S.parts.forEach(function (p) { have[p.student_id] = 1; });
     var r = await sbc().from('students').select('id,name,grade,school').eq('academy_id', window._acadId).is('withdraw_date', null).order('name').limit(2000);
     if (r.error) { fail(r); return; }
