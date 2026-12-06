@@ -42,7 +42,8 @@
   /* ----------------------------- 상태 ----------------------------- */
   var S={ host:null, ref:ymd(todayStart()), starts:[], sel:null, form:null, busy:false,
           mentees:[], cands:[], plans:{}, items:{}, cur:null, msgs:[], mentor:null, filter:'',
-          vs:null, mv:false, nw:false, ns:null, finishing:false, nextNote:null };   // vs=강사가 보고 있는 계획 시작일, mv=시작일 변경 입력창, nw=새 계획 입력창, ns=새 계획 시작일, finishing=다음 주 계획 생성 중, nextNote=방금 자동 생성된 계획 id
+          vs:null, mv:false, nw:false, ns:null, finishing:false, nextNote:null,
+          grp:'plain', ss:{} };   // grp=강사 목록 구분(all|plain=일반 스케줄러|ss=독학관리), ss=독학관리 참여 중인 학생 id 맵   // vs=강사가 보고 있는 계획 시작일, mv=시작일 변경 입력창, nw=새 계획 입력창, ns=새 계획 시작일, finishing=다음 주 계획 생성 중, nextNote=방금 자동 생성된 계획 id
 
   /* 학생의 계획 시작일 목록(오름차순)에서 '지금 보여줄 계획' 고르기: 오늘이 속한 계획 → 가장 가까운 예정 계획 → 가장 최근 지난 계획 */
   function pickStart(starts,t){
@@ -58,6 +59,24 @@
   }
   function weekShort(start){ var a=parseYmd(start),b=addDays(a,6); return md(a)+'~'+md(b); }
 
+  /* 관리 학생 구분: 독학관리(selfstudy_participants) 참여 중인 학생 = '독학관리', 그 외 = '일반 스케줄러' */
+  function isSS(m){ return !!S.ss[m.student_id]; }
+  function baseList(){ var l=S.mentees; if(isMgr()&&S.filter) l=l.filter(function(m){return m.mentor_uid===S.filter;}); return l; }
+  function mineList(){
+    var b=baseList();
+    if(!S.ssN&&S.grp==='ss') return b;   // 독학관리 학생이 없으면 구분 없이 전체
+    if(S.grp==='plain') return b.filter(function(m){return !isSS(m);});
+    if(S.grp==='ss') return b.filter(isSS);
+    return b;
+  }
+  function grpLoad(){ try{ var v=localStorage.getItem('spl_grp'); if(v==='all'||v==='plain'||v==='ss') S.grp=v; }catch(e){} }
+  function grpSave(){ try{ localStorage.setItem('spl_grp',S.grp); }catch(e){} }
+  function grpTabs(){
+    var b=baseList(), n=b.length, nss=b.filter(isSS).length;
+    if(!S.ssN) return '';   // 독학관리 참여 학생이 한 명도 없으면 구분 탭을 보여주지 않음
+    function t(k,label,c){ return '<button class="btn sm'+(S.grp===k?' pri':'')+'" onclick="SPL.grp(\''+k+'\')">'+label+' '+c+'</button>'; }
+    return '<div class="row" style="gap:6px;margin-top:8px">'+t('plain','일반',n-nss)+t('ss','📚 독학관리',nss)+t('all','전체',n)+'</div>';
+  }
   function isStu(){ return window._role==='stu'; }
   function isMgr(){ return window._isOwner===true || window._myRole==='manager' || window._canManage===true; }
   function myUid(){ return window._myUid||null; }
@@ -85,6 +104,7 @@
     '.spl .c-draft{background:#eef0f3;color:#4e5968}.spl .c-proposed{background:#f0ebff;color:#6741d9}',
     '.spl .c-revising{background:#fff1e6;color:#e8590c}.spl .c-confirmed{background:#e6f6ec;color:#12a150}.spl .c-none{background:#f1f3f5;color:#8b95a1}',
     '.spl .c-offered{background:#e0f7fa;color:#0b7285}',
+    '.spl .ssb{background:#eef1ff;color:#3b4cca;font-weight:800;font-size:10.5px;padding:1px 6px;border-radius:99px}',
     '.spl .btn{border:1px solid #e5e8eb;background:#fff;color:#191f28;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:700}',
     '.spl .btn:hover{background:#f7f9fc}',
     '.spl .btn.pri{background:#1b64da;border-color:#1b64da;color:#fff}.spl .btn.pri:hover{background:#1757bd}',
@@ -593,6 +613,14 @@
     S.mentees=(r.data||[]).filter(function(m){return m.students;});
     var cr=await sbc().rpc('sp_mentor_candidates'); S.cands=cr.data||[];
     var ids=S.mentees.map(function(m){return m.student_id;});
+    S.ss={}; S.ssN=0;
+    if(ids.length){
+      try{
+        var sp=await sbc().from('selfstudy_participants').select('student_id,active,ended_at').in('student_id',ids);
+        (sp.data||[]).forEach(function(x){ if(x.active&&!x.ended_at) S.ss[x.student_id]=1; });
+        S.ssN=Object.keys(S.ss).length;
+      }catch(e){ S.ss={}; S.ssN=0; }
+    }
     S.plans={}; S.items={};
     if(ids.length){
       // 목록·KPI용: 학생별 '지금 보여줄 계획'(오늘 포함 → 가장 가까운 예정 → 최근 지난 계획). 최근 60일 이후 계획만 조회
@@ -609,8 +637,7 @@
         (ir.data||[]).forEach(function(x){ (S.items[x.plan_id]=S.items[x.plan_id]||[]).push(x); });
       }
     }
-    var mine=S.mentees;
-    if(isMgr()&&S.filter){ mine=S.mentees.filter(function(m){return m.mentor_uid===S.filter;}); }
+    var mine=mineList();
     if(!S.sel||!mine.some(function(m){return m.student_id===S.sel;})) S.sel=mine[0]?mine[0].student_id:null;
     var detail=null;
     if(S.sel){ detail=await loadDetail(S.sel); S.cur=detail; S.msgs=detail.msgs; }
@@ -648,17 +675,19 @@
       +'<div class="kpi"><b>'+(tot?Math.round(dn*100/tot):0)+'%</b><span>확정 계획 평균 달성률</span></div>'
       +'<div class="kpi"><b style="color:'+(lateTot?'#e8590c':'#12a150')+'">'+lateTot+'개</b><span>기한 지난 미완료</span></div></div>';
     if(alerts.length) o+='<div class="alert"><div style="font-size:18px">🔔</div><div><b>확인이 필요한 항목</b><br>'+alerts.join('<br>')+'</div></div>';
-    o+='<div class="mgrid"><div><div class="row rowb" style="margin-top:4px"><div class="h3">관리 대상 학생</div><button class="btn sm" onclick="SPL.addMentee()">+ 학생 추가</button></div>';
+    o+='<div class="mgrid"><div><div class="row rowb" style="margin-top:4px"><div class="h3">관리 대상 학생</div>'+(S.grp==='ss'&&S.ssN?'':'<button class="btn sm" onclick="SPL.addMentee()">+ 학생 추가</button>')+'</div>';
+    o+=grpTabs();
+    if(S.grp==='ss'&&S.ssN) o+='<div class="hint" style="margin-top:8px">독학관리 참여 학생이에요. 참여 지정·해제는 [독학관리] 메뉴에서 해요.</div>';
     if(isMgr()&&S.cands.length>1){
       var owners={}; S.mentees.forEach(function(m){owners[m.mentor_uid]=1;});
       o+='<select style="margin-top:8px;width:100%;border:1px solid #e5e8eb;border-radius:8px;padding:7px 9px;font:inherit;font-size:12.5px" onchange="SPL.filter(this.value)"><option value="">담당 강사: 전체</option>'
         +S.cands.filter(function(c){return owners[c.uid];}).map(function(c){return '<option value="'+c.uid+'"'+(S.filter===c.uid?' selected':'')+'>'+esc(c.name)+'</option>';}).join('')+'</select>';
     }
     o+='<div class="sl">';
-    if(!mine.length) o+='<div class="empty" style="margin-top:0;padding:22px 12px"><div class="hint">관리 대상 학생이 없습니다.<br>[+ 학생 추가]로 지정해 주세요.</div></div>';
+    if(!mine.length) o+='<div class="empty" style="margin-top:0;padding:22px 12px"><div class="hint">'+(S.grp==='ss'&&S.ssN?'독학관리 참여 학생이 없습니다.':'관리 대상 학생이 없습니다.<br>[+ 학생 추가]로 지정해 주세요.')+'</div></div>';
     mine.forEach(function(m){
       var p=S.plans[m.student_id], it=p?(S.items[p.id]||[]):[], r=rate(it), l=lateItems(p,it).length;
-      o+='<button class="si'+(S.sel===m.student_id?' on':'')+'" onclick="SPL.pick(\''+m.student_id+'\')"><div class="nm"><span>'+esc(m.students.name)+' <small style="color:#8b95a1;font-weight:600">'+esc(m.students.grade||'')+'</small></span>'+(l?'<span class="badge">'+l+'</span>':'')+'</div>'
+      o+='<button class="si'+(S.sel===m.student_id?' on':'')+'" onclick="SPL.pick(\''+m.student_id+'\')"><div class="nm"><span>'+esc(m.students.name)+' <small style="color:#8b95a1;font-weight:600">'+esc(m.students.grade||'')+'</small>'+(isSS(m)?' <small class="ssb">📚 독학</small>':'')+'</span>'+(l?'<span class="badge">'+l+'</span>':'')+'</div>'
         +'<div class="mt">'+(p?weekShort(p.week_start)+' · '+STATUS[p.status]:'계획 없음')+(p&&p.status==='confirmed'?' · '+r.d+'/'+r.n+' 완료':'')+(isMgr()?' · '+esc(mentorName(m.mentor_uid)):'')+'</div>'
         +'<div class="bar'+(r.pct>=70?' ok':'')+'"><span style="width:'+(p&&p.status==='confirmed'?r.pct:0)+'%"></span></div></button>';
     });
@@ -666,7 +695,7 @@
     if(!S.sel){ o+='<div class="empty" style="margin-top:4px"><div class="big">🗓️</div><div style="margin-top:6px">왼쪽에서 학생을 선택하거나 새로 추가하세요.</div></div>'; }
     else {
       var m=S.mentees.filter(function(x){return x.student_id===S.sel;})[0], plan=detail&&detail.plan, items=detail?detail.items:[];
-      o+='<div class="card" style="margin-top:4px"><div class="row rowb"><div><div style="font-weight:800;font-size:16px">'+esc(m.students.name)+' · '+esc(m.students.grade||'')+(m.students.school?' · '+esc(m.students.school):'')+'</div>'
+      o+='<div class="card" style="margin-top:4px"><div class="row rowb"><div><div style="font-weight:800;font-size:16px">'+esc(m.students.name)+' · '+esc(m.students.grade||'')+(m.students.school?' · '+esc(m.students.school):'')+(isSS(m)?' <span class="ssb">📚 독학관리</span>':'')+'</div>'
         +'<div class="row" style="gap:6px;margin-top:6px"><span class="hint">목표</span><input type="text" id="spl-goal" maxlength="100" style="width:260px;max-width:100%;border:1px solid #e5e8eb;border-radius:7px;padding:5px 8px;font:inherit;font-size:12.5px" value="'+esc(m.goal||'')+'" placeholder="학습 목표 (선택)" onchange="SPL.goal(this.value)"></div></div>'
         +'<div class="row" style="gap:8px">'+chip(plan?plan.status:'none')
         +(isMgr()?'<select style="border:1px solid #e5e8eb;border-radius:7px;padding:5px 8px;font:inherit;font-size:12px" onchange="SPL.mentor(this.value)">'+S.cands.map(function(c){return '<option value="'+c.uid+'"'+(c.uid===m.mentor_uid?' selected':'')+'>'+esc(c.name)+'</option>';}).join('')+'</select>':'')
@@ -712,8 +741,7 @@
     var y=window.scrollY;
     if(isStu()){ await renderStudent(); }
     else {
-      var mine=S.mentees; if(isMgr()&&S.filter) mine=S.mentees.filter(function(m){return m.mentor_uid===S.filter;});
-      paintMentor(mine,S.cur);
+      paintMentor(mineList(),S.cur);
     }
     try{ window.scrollTo(0,y); }catch(_e){}
   }
@@ -744,6 +772,7 @@
     setRef:function(v){ if(!/^\d{4}-\d{2}-\d{2}$/.test(v||'')) return; S.form=null; S.ref=v; render(); },
     reload:function(){ render(); },
     pick:function(sid){ S.sel=sid; S.form=null; S.vs=null; S.mv=false; S.nw=false; S.ns=null; render(); },
+    grp:function(k){ if(k!=='all'&&k!=='plain'&&k!=='ss') return; S.grp=k; grpSave(); S.sel=null; S.vs=null; S.mv=false; S.nw=false; S.form=null; render(); },
     filter:function(v){ S.filter=v||''; S.sel=null; S.vs=null; S.mv=false; S.nw=false; render(); },
     tpl:function(){ xlTemplate(); },
     upload:function(){ openUpload(); },
@@ -961,7 +990,7 @@
   window.SPL=SPL;
   window.mountStudyPlanner=function(host){
     if(!host) return; css();
-    S.host=host; S.form=null; S.busy=false; S.vs=null; S.mv=false; S.nw=false; S.ns=null; S.finishing=false; S.nextNote=null;
+    grpLoad(); S.host=host; S.form=null; S.busy=false; S.vs=null; S.mv=false; S.nw=false; S.ns=null; S.finishing=false; S.nextNote=null;
     if(!sbc()){ host.innerHTML='<div class="spl"><div class="empty">DB 연결 전입니다. 새로고침 해주세요.</div></div>'; return; }
     host.innerHTML='<div class="spl"><div class="hint" style="padding:14px">불러오는 중…</div></div>';
     render();
