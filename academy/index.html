@@ -1433,6 +1433,7 @@
           <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
           <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
           <div id="design-actions" style="display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap"><button class="btn" onclick="genDesign('subject')">① 주요과목 탐구 설계 생성</button><button class="btn" onclick="genDesign('changche')">② 창체 설계 생성</button></div>
+          <div id="design-courses"></div>
           <div id="design-priority-top"></div>
           <div id="design-body"></div>
         </div>
@@ -7261,6 +7262,8 @@ async function genDesign(phase){
   const body=document.getElementById('design-body');
   const s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
   var tg=await _pickDesignGrade(s,phase); if(!tg)return;
+  var tgCourses=(phase==='subject')?(tg===1?_G1_COMMON.slice():(tg>=2?await _confirmedCourses(s,tg):[])):[];
+  if(phase==='subject'&&tg>=2&&!tgCourses.length){ await designConfirmCourses(tg,true); return; }
   showGen(true, phase==='changche'?'창체활동을 설계하고 있어요…':'주요과목 탐구활동을 설계하고 있어요…');
   try{
     genStep('학생 자료를 불러오는 중…');
@@ -7284,7 +7287,6 @@ async function genDesign(phase){
     var major=(subjList.length?subjList:['국어','영어','수학','과학','사회']);
     var avoidTxt=await otherStudentTopics(s,'dae');
     genStep(phase==='changche'?'창체 4영역 활동을 구성 중…':'과목 간 연계 서사를 구성 중…');
-    var tgCourses=(phase==='subject'&&tg>=2)?await _confirmedCourses(s,tg):[];
     var kw='';
     try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:(s.career||s.target_major||''),field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
     var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(',')},'arche-ai-next');
@@ -7751,20 +7753,40 @@ async function _pickDesignGrade(s,phase){
   }
   return g;
 }
+// 고1은 공통교과 기준으로 설계 (선택과목 없음)
+var _G1_COMMON=['공통국어1','공통국어2','공통수학1','공통수학2','공통영어1','공통영어2','통합과학1','통합과학2','통합사회1','통합사회2','한국사1','한국사2'];
+async function _latestMetric(sid,type){ var r=await sb.from('student_metrics').select('payload').eq('student_id',sid).eq('metric_type',type).order('measured_at',{ascending:false}).limit(1); return (r.data&&r.data[0]&&r.data[0].payload)||null; }
+// 확정된 선택과목(컨설턴트가 [선택과목 확정]으로 저장한 것)만 사용. 로드맵(AI 추천)·내신 기록은 입력 시 참고용으로만 보여줌
 async function _confirmedCourses(s,tg){
-  var out=[];
-  try{
-    var r=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','course_roadmap').order('measured_at',{ascending:false}).limit(1);
-    var p=(r.data&&r.data[0]&&r.data[0].payload)||{};
-    var phases=p.phases||p.roadmap||p.items||[];
-    (Array.isArray(phases)?phases:[]).forEach(function(ph){
-      var sem=String(ph.sem||ph.term||ph.label||'');
-      if(sem.indexOf(tg+'-')!==0 && sem.indexOf('고'+tg)!==0) return;
-      (ph.courses||ph.subjects||[]).forEach(function(c){ var n=(typeof c==='string')?c:(c.name||c.subject||c.title); if(n&&out.indexOf(n)<0)out.push(n); });
-    });
-  }catch(e){}
-  return out;
+  try{ var p=await _latestMetric(s.id,'course_confirmed'); var a=p&&p.byGrade&&p.byGrade[String(tg)]; return Array.isArray(a)?a:[]; }catch(e){ return []; }
 }
+async function designConfirmCourses(tg,need){
+  var s=window._activeStudent; var box=document.getElementById('design-courses'); if(!s||!box||!sb)return;
+  var sel=document.getElementById('design-grade');
+  tg=parseInt(tg||(sel&&sel.value)||window._designGrade||'2',10); if(!(tg>=1&&tg<=3))tg=2;
+  var cur=await _confirmedCourses(s,tg), taken=[], road=[];
+  try{ var nm=await _latestMetric(s.id,'naesin'); ((nm&&nm.courses)||[]).forEach(function(c){ if(String(c.sem||'').indexOf(tg+'-')===0&&c.subject&&taken.indexOf(c.subject)<0)taken.push(c.subject); }); }catch(e){}
+  try{ var rm=await _latestMetric(s.id,'course_roadmap'); ((rm&&rm.phases)||[]).forEach(function(ph){ if(String(ph.sem||'').indexOf(tg+'-')===0)(ph.subjects||[]).forEach(function(x){ if(x.name&&road.indexOf(x.name)<0)road.push(x.name); }); }); }catch(e){}
+  box.innerHTML='<div class="card" style="padding:14px;margin:0 0 14px;border-color:var(--gold,#3182f6)">'
+    +'<div style="font-weight:800;margin-bottom:6px">고'+tg+' 선택과목 확정'+(need?' <span style="color:var(--risk);font-weight:600">· 확정 후 설계를 생성할 수 있어요</span>':'')+'</div>'
+    +'<div style="font-size:12px;color:var(--ink-dim);margin-bottom:8px">학생이 실제로 선택한 과목을 쉼표로 입력하세요. 이 과목들을 기준으로 탐구 설계가 만들어집니다.</div>'
+    +(taken.length?'<div style="font-size:12px;margin-bottom:4px"><b>내신 기록 과목</b>: '+taken.map(esc).join(', ')+'</div>':'')
+    +(road.length?'<div style="font-size:12px;margin-bottom:8px"><b>로드맵 추천 과목</b>: '+road.map(esc).join(', ')+' <span style="color:var(--ink-mute)">(추천일 뿐 확정 아님)</span></div>':'')
+    +'<textarea id="design-courses-in" rows="2" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:13px" placeholder="예: 대수, 물리학, 화학, 문학, 영어Ⅰ">'+esc(cur.join(', '))+'</textarea>'
+    +'<div style="margin-top:8px;display:flex;gap:8px"><button class="btn" onclick="designSaveCourses('+tg+')">확정 저장</button><button class="btn" onclick="document.getElementById(\'design-courses\').innerHTML=\'\'">닫기</button></div></div>';
+}
+async function designSaveCourses(tg){
+  var s=window._activeStudent; var ta=document.getElementById('design-courses-in'); if(!s||!ta||!sb)return;
+  var arr=ta.value.split(/[,\n、]/).map(function(x){return x.trim();}).filter(Boolean).filter(function(x,i,a){return a.indexOf(x)===i;});
+  if(!arr.length){ alert('선택과목을 1개 이상 입력하세요.'); return; }
+  try{
+    var prev=await _latestMetric(s.id,'course_confirmed'); var by=Object.assign({},(prev&&prev.byGrade)||{}); by[String(tg)]=arr;
+    var r=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'course_confirmed',payload:{byGrade:by}});
+    if(r.error)throw r.error;
+    document.getElementById('design-courses').innerHTML='<div style="font-size:12px;color:var(--safe);margin:0 0 12px">고'+tg+' 선택과목을 확정했습니다: '+arr.map(esc).join(', ')+'. 이제 설계를 생성하세요.</div>';
+  }catch(e){ alert('저장 실패: '+(e.message||e)); }
+}
+window.designConfirmCourses=designConfirmCourses; window.designSaveCourses=designSaveCourses;
 async function _cwCall(body){
   var sess=(await sb.auth.getSession()).data.session;
   var res=await fetch(SB_URL+'/functions/v1/courseware-publish',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify(body)});
@@ -7808,6 +7830,7 @@ renderDesign=async function(){
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
     h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
       +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
+      +'<button class="btn" onclick="designConfirmCourses()">선택과목 확정</button>'
       +'<button class="btn" onclick="designNarrativeCheck()">서사 점검</button>'
       +'<button class="btn" onclick="designPublishCourseware()">코스웨어로 전달(초안)</button></div><div id="design-narr" style="margin-top:10px"></div>';
     body.insertBefore(h,body.firstChild);
