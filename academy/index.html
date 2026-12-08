@@ -479,7 +479,7 @@
 </head>
 <body>
 <!-- 수식 입력 모달 (코스웨어 학생 입력창) -->
-<div id="math-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:99999;align-items:center;justify-content:center">
+<div id="math-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2147483600;align-items:center;justify-content:center">
   <div style="background:var(--shell,#fff);border:1px solid var(--line);border-radius:16px;padding:22px;width:94%;max-width:560px;max-height:90vh;overflow-y:auto">
     <div style="font-size:16px;font-weight:700;color:var(--ink);margin-bottom:2px">∑ 수식 삽입</div>
     <div style="font-size:12px;color:var(--ink-dim);margin-bottom:14px">버튼을 누르거나 LaTeX를 직접 입력하세요</div>
@@ -1429,6 +1429,7 @@
         <div class="h1">진로 징검다리</div>
         <div class="sub">학생이 인터뷰로 스스로 관심·주제를 정하고, 컨설턴트는 AI 초안을 검토·수정해 맞춤 탐구 워크북을 전달합니다. 학생이 직접 작성·제출하면 질문·코칭으로 다음 탐구를 돕습니다. <b>생활기록부 미연동 · 대필 아님</b>(질문·구조만).</div>
         <div id="career-mount" style="margin-top:16px"></div>
+        <div id="cwb-sr" style="margin-top:16px"></div>
         <div id="design-section" style="margin-top:28px">
           <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
           <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
@@ -2432,7 +2433,7 @@ window.showLockOverlay = function(prod){
   try{ if(sm && window.ArcheParentHub && ArcheParentHub.renderSample){ host.innerHTML=''; ArcheParentHub.renderSample(host, sm.type, sm.title); } else { host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">이 상품의 샘플 미리보기는 준비 중입니다.</div>'; } }catch(e){ host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">샘플을 불러오지 못했습니다.</div>'; }
 };
 </script>
-<script src="/shared/arche_career_bridge.js?v=7"></script>
+<script src="/shared/arche_career_bridge.js?v=9"></script>
 <script src="/shared/arche_season_picker.js?v=10"></script>
 <script src="/shared/arche_b2c.js?v=3"></script>
 <script src="/shared/arche_b2c_dash.js?v=4"></script>
@@ -2507,6 +2508,7 @@ function careerMount(which){
   var _ds=document.getElementById('design-section'), _isStu=(window._role==='stu'||window._role==='parent'||(document.body&&document.body.classList.contains('student-mode')));
   if(_ds)_ds.style.display=_isStu?'none':'';
   if(!_isStu&&which!=='goip'&&window.renderDesign){ try{ renderDesign(); }catch(e){} }
+  if(_isStu&&which!=='goip'&&window.cbMount){ try{ cbMount(); }catch(e){} }
   var m=document.getElementById(id);
   if(!m)return;
   // 컨설팅 기능 가드: 학생(수신)은 허용, 강사 중에는 원장·컨설턴트만
@@ -6313,6 +6315,20 @@ async function pfUploadImgs(files){ var ed=document.getElementById('pf-ed'); if(
 function pfInsertImg(input){ var f=Array.prototype.slice.call(input.files||[]); if(f.length)pfUploadImgs(f); input.value=''; }
 function pfEdPaste(e){ var dt=e.clipboardData||window.clipboardData; if(!dt)return; var items=dt.items||[],imgs=[]; for(var i=0;i<items.length;i++){ if(items[i].type&&items[i].type.indexOf('image')===0){var f=items[i].getAsFile(); if(f)imgs.push(f);} } if(imgs.length){e.preventDefault();pfUploadImgs(imgs);return;} var txt=dt.getData('text'); if(txt!=null){e.preventDefault(); try{document.execCommand('insertText',false,txt);}catch(_){ } pfEdCount();} }
 function pfOpenMath(){ var ed=document.getElementById('pf-ed'); if(!ed)return; window.mathTargetEd=ed; if(typeof cbSaveCursor==='function')cbSaveCursor(); var mm=document.getElementById('math-modal'); if(!mm){alert('수식 도구를 불러올 수 없습니다.');return;} mm.style.display='flex'; var mi=document.getElementById('math-input'); if(mi){mi.value='';mi.focus();} var mp=document.getElementById('math-preview'); if(mp)mp.innerHTML=''; }
+/* ===== 진로 징검다리 내보내기(PDF/DOCX/HWPX) — 브리지용 ===== */
+(function(){
+  function fn(t){ return String(t||'문서').replace(/[\\/:*?"<>|]+/g,'_').slice(0,60); }
+  function dl(blob,name){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1200); }
+  window.ArcheDocExport={
+    pdf:function(o){ var w=window.open('','_blank'); if(!w){alert('팝업이 차단되었습니다. 팝업 허용 후 다시 시도하세요.');return;}
+      var doc='<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>'+esc(o.title||'')+'</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Noto Sans KR",-apple-system,sans-serif;max-width:760px;margin:38px auto;padding:0 26px;line-height:1.9;color:#111;word-break:keep-all}h1{font-size:22px;border-bottom:2px solid #333;padding-bottom:10px;margin-bottom:6px}.m{color:#667;font-size:12px;margin-bottom:16px}img{max-width:100%}</style></head><body><h1>'+esc(o.title||'')+'</h1><div class="m">'+esc(o.subtitle||'')+'</div><div>'+(o.html||'')+'</div><scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},450);};</scr'+'ipt></body></html>';
+      w.document.open(); w.document.write(doc); w.document.close(); },
+    docx:async function(o){ var inner='<h1 style="font-size:18pt">'+esc(o.title||'')+'</h1>'+(o.html||''); var full='<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:"Malgun Gothic",sans-serif;line-height:1.8}img{max-width:480px}h1{border-bottom:1px solid #333;padding-bottom:8px}</style></head><body>'+inner+'</body></html>';
+      var lib=null; try{ lib=await cbLoadDocx(); }catch(_){} var blob,ext; if(lib&&lib.asBlob){blob=lib.asBlob(full);ext='docx';}else{blob=new Blob(['﻿'+full],{type:'application/msword'});ext='doc';} dl(blob,fn(o.title)+'.'+ext); },
+    hwpx:async function(o){ try{ var zip=await hwpxBuildFromHtml(o.title||'문서',o.html||''); dl(new Blob([zip],{type:'application/hwp+zip'}),fn(o.title)+'.hwpx'); }catch(e){ alert('HWPX 생성 실패: '+(e.message||e)); } }
+  };
+  window.pfEdPaste=(typeof pfEdPaste==='function')?pfEdPaste:null;
+})();
 window.perfMount=perfMount;window.perfParse=perfParse;window.perfImgPick=perfImgPick;window.perfSaveAsmt=perfSaveAsmt;window.perfDelAsmt=perfDelAsmt;window.perfTogSpec=perfTogSpec;
 window.perfRunCoach=perfRunCoach;window.perfReturn=perfReturn;window.perfComplete=perfComplete;window.perfRunEval=perfRunEval;
 window.perfStuToggle=perfStuToggle;window.perfGenInterview=perfGenInterview;window.perfSaveInterview=perfSaveInterview;window.perfGenGuide=perfGenGuide;window.perfStuSave=perfStuSave;window.perfStuSubmit=perfStuSubmit;
