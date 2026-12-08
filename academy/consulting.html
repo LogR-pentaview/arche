@@ -137,7 +137,7 @@
   .subtab.on{color:var(--ink);border-bottom-color:var(--gold);font-weight:500}
   @media(max-width:640px){.diag-penta-wrap{grid-template-columns:1fr!important}}
   @keyframes spin{to{transform:rotate(360deg)}}
-  body.student-mode #dist-box,body.student-mode #design-actions,body.student-mode #v-sr .sub,body.student-mode #design-priority,body.student-mode #iv-actions{display:none!important}
+  body.student-mode #design-section,body.student-mode #dist-box,body.student-mode #design-actions,body.student-mode #v-sr .sub,body.student-mode #design-priority,body.student-mode #iv-actions{display:none!important}
   body.student-mode #gdg-student,body.student-mode #grm-student,body.student-mode #gds-student,body.student-mode #gp-student,body.student-mode #ges-student,body.student-mode .goip-con-only{display:none!important}
   body.student-mode .navlabel-con{display:none!important}
   .navlabel-con{margin-top:12px}
@@ -2363,7 +2363,9 @@ window.toggleMobileNav=toggleMobileNav;
 // 진로 징검다리(학생 주도 루프) 마운트 — v-sr(대입)/v-gdesign(고입) 공용
 function careerMount(which){
   var id=(which==='goip')?'career-mount-goip':'career-mount';
-  if(which!=='goip'&&window.renderDesign){ try{ renderDesign(); }catch(e){} }
+  var _ds=document.getElementById('design-section'), _isStu=(window._role==='stu'||window._role==='parent'||(document.body&&document.body.classList.contains('student-mode')));
+  if(_ds)_ds.style.display=_isStu?'none':'';
+  if(!_isStu&&which!=='goip'&&window.renderDesign){ try{ renderDesign(); }catch(e){} }
   var m=document.getElementById(id);
   if(m&&window.ArcheCareerBridge){ try{ window.ArcheCareerBridge.mount(m,undefined,which==='goip'?'goip':'dae'); }catch(e){ m.innerHTML='<div style="padding:20px;color:#8b95a1">진로 징검다리 로드 실패: '+(e.message||e)+'</div>'; } }
 }
