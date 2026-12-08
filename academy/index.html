@@ -4413,7 +4413,9 @@ window.studentScopeFilter=studentScopeFilter;
 async function loadStudents(){
   const list=document.getElementById('st-list'); if(!list)return;
   if(!sb){list.innerHTML='<div style="color:var(--risk)">DB 미로드</div>';return;}
-  var _q=sb.from('students').select('*').or('admission_track.is.null,admission_track.neq.고입');
+  // [학년 상향 시즌] 12~2월: 고입 트랙의 중3(예비 고1)도 대입 목록에 함께 표시
+  var _mo=(new Date()).getMonth()+1, _up=(_mo===12||_mo<=2);
+  var _q=sb.from('students').select('*').or(_up?'admission_track.is.null,admission_track.neq.고입,and(admission_track.eq.고입,grade.eq.중3)':'admission_track.is.null,admission_track.neq.고입');
   var _sf=await studentScopeFilter(); if(_sf) _q=_q.or(_sf);
   const {data,error}=await _q.order('created_at',{ascending:false});
   if(error){list.innerHTML='<div style="color:var(--risk)">'+esc(error.message)+'</div>';return;}
