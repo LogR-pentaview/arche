@@ -2508,7 +2508,7 @@ function careerMount(which){
   if(!m)return;
   // 컨설팅 기능 가드: 학생(수신)은 허용, 강사 중에는 원장·컨설턴트만
   if(window._role!=='stu' && !(window._isOwner===true || window._isConsultant===true)){ m.innerHTML='<div style="font-size:12px;color:var(--ink-mute);padding:14px 2px">🔒 진로 징검다리 운영은 <b>컨설턴트 권한</b>이 있는 선생님만 이용할 수 있습니다. 원장님께 컨설턴트 지정을 요청하세요.</div>'; return; }
-  if(window.ArcheCareerBridge){ try{ window.ArcheCareerBridge.mount(m); }catch(e){ m.innerHTML='<div style="padding:20px;color:#8b95a1">진로 징검다리 로드 실패: '+(e.message||e)+'</div>'; } }
+  if(window.ArcheCareerBridge){ try{ window.ArcheCareerBridge.mount(m,undefined,which==='goip'?'goip':'dae'); }catch(e){ m.innerHTML='<div style="padding:20px;color:#8b95a1">진로 징검다리 로드 실패: '+(e.message||e)+'</div>'; } }
 }
 window.careerMount=careerMount;
 /* ===== 사이드바 대메뉴 아코디언 (접기/펴기) ===== */
@@ -7736,11 +7736,11 @@ async function renderTopics(){
 async function genTopics(){ await genDesign(); if(window.renderTopics)renderTopics(); }
 // ── 학년별 순차 생성 · 서사 점검 · 코스웨어 전달 (arche-ai-next / courseware-publish) ──
 async function _pickDesignGrade(s,phase){
-  var def=(window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(s.grade):s.grade)||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+  var def=(window._designGradeFor===s.id&&window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(s.grade):s.grade)||'').replace(/[^0-9]/g,'').charAt(0)||'1';
   var sel=document.getElementById('design-grade'); if(sel&&sel.value)def=sel.value;
   var v=sel&&sel.value?sel.value:window.prompt('생성할 학년을 입력하세요 (1, 2, 3)\n※ 한 번에 한 학년만 생성됩니다.',def);
   var g=parseInt(v,10); if(!(g>=1&&g<=3)){ if(v!==null)alert('1~3 중에서 입력하세요.'); return 0; }
-  window._designGrade=String(g);
+  window._designGrade=String(g); window._designGradeFor=s.id;
   if(g>1){
     var r=await sb.from('design_items').select('grade,approved,status').eq('student_id',s.id);
     var prev=(r.data||[]).filter(function(x){var xg=parseInt(String(x.grade||'').replace(/[^0-9]/g,'').charAt(0),10);return xg&&xg<g;});
@@ -7802,7 +7802,7 @@ renderDesign=async function(){
     if((window._designTrack||'dae')==='goip')return;
     if(window._role==='stu'||window._role==='parent'||(document.body&&document.body.classList.contains('student-mode')))return; /* 학생에게는 컨설턴트 도구 숨김 */
     var body=document.getElementById('design-body'); if(!body||document.getElementById('design-tools'))return;
-    var cur=window._designGrade||String((window.ArcheEffGrade?ArcheEffGrade(window._activeStudent&&window._activeStudent.grade):((window._activeStudent&&window._activeStudent.grade)||''))||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+    var cur=((window._activeStudent&&window._designGradeFor===window._activeStudent.id)&&window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(window._activeStudent&&window._activeStudent.grade):((window._activeStudent&&window._activeStudent.grade)||''))||'').replace(/[^0-9]/g,'').charAt(0)||'1';
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
     h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
       +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
