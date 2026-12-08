@@ -160,17 +160,23 @@
     else if(text){ h+='<h3 style="font-size:15px;color:#1A237E;margin:12px 0 4px">✍️ 탐구보고서</h3><div style="white-space:pre-wrap">'+esc(text)+'</div>'; }
     else h+=wsQaHtml(rep);
     return h; }
+  function EX(){ return window.ArcheExport||window.ArcheDocExport||null; }
+  function liveBar(getHtml,title,sub){
+    var bar=el('<div class="row" style="margin-top:10px;border-top:1px dashed #e6e9f0;padding-top:10px"></div>');
+    bar.appendChild(el('<div style="width:100%;font-size:11.5px;color:#8b95a1;margin-bottom:4px">📤 내보내기 (지금 작성한 내용)</div>'));
+    [['📄 PDF','gh','pdf'],['📝 DOCX','mut','docx'],['📗 HWPX','mut','hwpx']].forEach(function(a){ var b=el('<button class="act '+a[1]+'">'+a[0]+'</button>'); b.addEventListener('click',function(){ var h=getHtml(); if(!(h||'').replace(/<[^>]*>/g,'').trim()&&!/<img/i.test(h)){ alert('먼저 내용을 작성해 주세요.'); return; } var x=EX(); if(!x){ alert('내보내기 기능을 불러오지 못했어요.'); return; } try{ x[a[2]]({title:title,subtitle:sub,html:h}); }catch(e){ alert('내보내기 실패: '+(e.message||e)); } }); bar.appendChild(b); });
+    return bar; }
   function exportBar(rep, who){
-    if(!window.ArcheExport) return null;
+    if(!EX()) return null;
     var title=(rep.title||rep.topic||'진로 탐구보고서');
     var sub=(who?who+' · ':'')+(rep.topic||rep.field||'진로 징검다리');
     var body=exportBodyHtml(rep);
     var bar=el('<div class="row" style="margin-top:8px;border-top:1px dashed #e6e9f0;padding-top:10px"></div>');
     bar.appendChild(el('<div style="width:100%;font-size:11.5px;color:#8b95a1;margin-bottom:4px">📤 내보내기</div>'));
     function mk(lbl,cls,fn){ var b=el('<button class="act '+cls+'">'+lbl+'</button>'); b.addEventListener('click',fn); return b; }
-    bar.appendChild(mk('📄 PDF','gh',function(){ ArcheExport.pdf({title:title,subtitle:sub,html:body}); }));
-    bar.appendChild(mk('📝 DOCX','mut',function(){ ArcheExport.docx({title:title,subtitle:sub,html:body}); }));
-    bar.appendChild(mk('📗 HWPX','mut',function(){ ArcheExport.hwpx({title:title,subtitle:sub,html:body}); }));
+    bar.appendChild(mk('📄 PDF','gh',function(){ EX().pdf({title:title,subtitle:sub,html:body}); }));
+    bar.appendChild(mk('📝 DOCX','mut',function(){ EX().docx({title:title,subtitle:sub,html:body}); }));
+    bar.appendChild(mk('📗 HWPX','mut',function(){ EX().hwpx({title:title,subtitle:sub,html:body}); }));
     return bar; }
 
   // ── 학생 ──────────────────────────────────────────────────────────────
@@ -188,10 +194,23 @@
     } else {
       var pc0=el('<div class="card"><div class="nm">먼저 진로 인터뷰를 해요 (1회)</div><div class="tp">인터뷰를 제출하면 학부모(선생님)가 맞춤 탐구 설계도를 보내줍니다.</div><div class="row"><button class="act pri">진로 인터뷰 시작</button></div></div>');
       pc0.querySelector('button').addEventListener('click',function(){ openProfile(container, sid, null); }); body.appendChild(pc0);
-      body.appendChild(el('<div class="empty">인터뷰를 먼저 완료해 주세요.</div>')); return;
+    }
+    var _items=[]; try{ var ir=await window.sb.from('design_items').select('*').eq('student_id',sid).eq('sent',true).order('grade',{ascending:true}).order('sem',{ascending:true}); _items=(ir&&ir.data)||[]; }catch(_e){}
+    if(_items.length){
+      body.appendChild(el('<div class="sect">내 탐구 활동 (선생님이 보낸 설계)</div>'));
+      var _bg={}; _items.forEach(function(it){ var k=(it.grade||'-')+'학년'; (_bg[k]=_bg[k]||[]).push(it); });
+      Object.keys(_bg).sort().forEach(function(k){
+        body.appendChild(el('<div class="tp" style="margin:8px 0 4px;font-weight:800">'+esc(k)+'</div>'));
+        _bg[k].forEach(function(it){
+          var done=!!(it.submitted_at||it.submission);
+          var c=el('<div class="card"><div class="nm">'+esc(it.title||it.topic||it.area||'탐구 활동')+'<span class="badge">'+esc(it.status||'예정')+(done?' · 작성함':'')+'</span></div>'+(it.goal?'<div class="tp">'+esc(it.goal)+'</div>':'')+'</div>');
+          var row=el('<div class="row"></div>'); var b=el('<button class="act '+(done?'gh':'pri')+'">'+(done?'✍️ 이어쓰기·열람':'✍️ 작성하기')+'</button>');
+          b.addEventListener('click',function(){ openItemWorksheet(container,sid,it); }); row.appendChild(b); c.appendChild(row); body.appendChild(c);
+        });
+      });
     }
     body.appendChild(el('<div class="sect">받은 탐구 워크북</div>'));
-    if(!reports.length){ body.appendChild(el('<div class="empty">아직 도착한 워크북이 없어요.<br>인터뷰를 제출했다면 곧 설계도가 도착합니다 😊</div>')); return; }
+    if(!reports.length){ body.appendChild(el('<div class="empty">'+(_items.length?'워크북은 아직 없어요.':'아직 도착한 워크북이 없어요.<br>인터뷰를 제출했다면 곧 설계도가 도착합니다 😊')+'</div>')); return; }
     reports.forEach(function(r){
       var st=r.status; var c=el('<div class="card"></div>');
       c.innerHTML='<div class="nm">'+esc(r.title||r.topic||'맞춤 탐구 워크북')+'<span class="badge b-'+esc(st)+'">'+(st==='assigned'?'작성 대기':st==='sent'?'평가 도착':st==='coached'?'코칭 도착':'제출됨')+'</span></div>'+(r.topic?'<div class="tp">'+esc(r.topic)+'</div>':'');
@@ -235,9 +254,11 @@
     ed.addEventListener('input', cbEdCount); ed.addEventListener('paste', function(){ setTimeout(cbEdCount,30); }); cbEdCount();
     var msg=el('<div class="note" id="wmsg"></div>'); card.appendChild(msg);
     var row=el('<div class="row"><button class="act pri" id="wsub">📤 저장 후 제출</button></div>'); card.appendChild(row);
+    card.appendChild(liveBar(function(){ return ed.innerHTML; }, rep.title||'탐구 워크북', (stu.name?stu.name+' · ':'')+(rep.topic||'진로 징검다리')));
     // [정합성] 이미지 업로드가 perf의 stale 세션 경로를 쓰지 않도록 진로 전용 네임스페이스 지정
     try{ window._pfCurSub='career'+(rep&&rep.id||''); }catch(e){}
     // 타이핑 캡처
+    try{ if(window.pfEdPaste) ed.addEventListener('paste',window.pfEdPaste); }catch(e){}
     try{ if(window.ArcheIntegrity) ArcheIntegrity.attach(ed); }catch(e){}
     // 사전 인터뷰
     try{ if(window.ArcheReflection && window.ArcheReflection.renderPre){ window.ArcheReflection.renderPre(card.querySelector('#cb-pre'), {academyId:acadId(), studentId:sid, sourceType:'design', sourceId:rep.id, prefill:null}); } }catch(e){}
@@ -262,6 +283,39 @@
           }catch(_e){}
         }, 700);
       }catch(e){ this.disabled=false; msg.style.color='#c0313d'; msg.textContent='제출 실패: '+(e.message||e); }
+    });
+  }
+  function openItemWorksheet(container, sid, it){
+    var ov=ovOpen(); var stu=window._activeStudent||{};
+    var box=el('<div class="acb"><div class="card"><h2 style="margin:0 0 3px">'+esc(it.title||it.area||'탐구 활동')+'</h2><div class="note" style="margin-bottom:6px">내 생각을 직접 쓰고, 이미지·수식도 넣을 수 있어요. 저장하면 언제든 이어서 쓸 수 있어요.</div></div></div>');
+    var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
+    if(it.goal) card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">활동 목표</div><div class="a">'+esc(it.goal)+'</div></div>');
+    if(it.detail) card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">수행 가이드</div><div class="a" style="white-space:pre-wrap">'+esc(it.detail)+'</div></div>');
+    if(it.outline) card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">탐구보고서 목차</div><div class="a" style="white-space:pre-line">'+esc(it.outline)+'</div></div>');
+    if(it.feedback) card.insertAdjacentHTML('beforeend','<div class="qa"><div class="q">선생님 피드백</div><div class="a">'+esc(it.feedback)+'</div></div>');
+    card.insertAdjacentHTML('beforeend','<div style="font-size:12px;font-weight:800;color:var(--gold,#1A237E);margin:10px 0 4px">✍️ 탐구보고서 작성</div>'
+      +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
+        +'<label style="cursor:pointer;font-size:12px;color:var(--gold,#3182f6);border:1px solid var(--gold,#3182f6);padding:4px 10px;border-radius:6px;white-space:nowrap">🖼️ 이미지<input type="file" accept="image/*" multiple style="display:none" onchange="if(window.pfInsertImg)pfInsertImg(this)"></label>'
+        +'<button type="button" onclick="if(window.pfOpenMath)pfOpenMath()" style="font-size:12px;color:var(--reach,#3182f6);border:1px solid var(--reach,#3182f6);padding:4px 10px;border-radius:6px;background:transparent;cursor:pointer;white-space:nowrap">∑ 수식</button>'
+        +'<span id="pf-cc" style="font-size:11px;color:var(--ink-mute,#8b95a1)">0자</span></div>');
+    var ed=el('<div class="ed" id="pf-ed" contenteditable="true" data-ph="내가 조사·생각한 내용을 자유롭게 써보세요" style="width:100%;min-height:260px;background:var(--panel-2,#fbfcfe);border:1px solid var(--line,#dfe3ec);border-radius:11px;padding:13px 14px;color:var(--ink,#191f28);font-size:13.5px;line-height:1.9;outline:none;box-sizing:border-box;word-break:keep-all"></div>');
+    ed.innerHTML=it.submission||''; card.appendChild(ed);
+    function cnt(){ var c=card.querySelector('#pf-cc'); if(!c)return; if(window.pfEdLen){try{c.textContent=pfEdLen()+'자';return;}catch(_e){}} c.textContent=((ed.innerText||ed.textContent||'').length)+'자'; }
+    ed.addEventListener('input',cnt); ed.addEventListener('paste',function(){ setTimeout(cnt,30); }); cnt();
+    try{ window._pfCurSub='item'+it.id; }catch(e){}
+    try{ if(window.pfEdPaste) ed.addEventListener('paste',window.pfEdPaste); }catch(e){}
+    try{ if(window.ArcheIntegrity) ArcheIntegrity.attach(ed); }catch(e){}
+    var msg=el('<div class="note" id="wmsg"></div>'); card.appendChild(msg);
+    var row=el('<div class="row"><button class="act pri" id="isave">💾 저장</button></div>'); card.appendChild(row);
+    card.appendChild(liveBar(function(){ return ed.innerHTML; }, it.title||'탐구 활동', (stu.name?stu.name+' · ':'')+(it.area||'진로 징검다리')));
+    row.querySelector('#isave').addEventListener('click', async function(){
+      var t=(ed.innerText||ed.textContent||'').trim(); var html=ed.innerHTML;
+      if(t.length<3){ msg.style.color='#c0313d'; msg.textContent='내용을 입력해 주세요.'; return; }
+      this.disabled=true; msg.style.color='#6b7688'; msg.textContent='저장 중…'; var btn=this;
+      try{ var up=await window.sb.from('design_items').update({submission:html,submitted_at:new Date().toISOString()}).eq('id',it.id); if(up&&up.error)throw up.error;
+        it.submission=html; msg.style.color='#137a44'; msg.textContent='저장됐어요. 언제든 이어서 쓸 수 있어요.'; btn.disabled=false;
+        try{ window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:sid, recipient:'con', kind:'design', title:((stu&&stu.name)?('['+stu.name+'] '):'')+'탐구 활동 저장', body:(it.title||'')+' 내용이 저장·제출됐어요.', view:(window._designTrack==='goip'?'gdesign':'sr')}); }catch(_e){}
+      }catch(e){ btn.disabled=false; msg.style.color='#c0313d'; msg.textContent='저장 실패: '+(e.message||e); }
     });
   }
   function openStudentReport(sid, rep){
@@ -425,9 +479,9 @@
       var tt=(r.title||r.topic||'진로 탐구보고서'), ss=((name||'')+' · '+(r.topic||r.field||'진로 징검다리'));
       function curBody(){ var rr={}; for(var k in r)rr[k]=r[k]; if(repData)rr.coach_feedback={report:repData,note:repData.note,questions:repData.questions}; return exportBodyHtml(rr); }
       function mkx(lbl,cls,fn){ var b=el('<button class="act '+cls+'">'+lbl+'</button>'); b.addEventListener('click',fn); return b; }
-      xbar.appendChild(mkx('📄 PDF','gh',function(){ ArcheExport.pdf({title:tt,subtitle:ss,html:curBody()}); }));
-      xbar.appendChild(mkx('📝 DOCX','mut',function(){ ArcheExport.docx({title:tt,subtitle:ss,html:curBody()}); }));
-      xbar.appendChild(mkx('📗 HWPX','mut',function(){ ArcheExport.hwpx({title:tt,subtitle:ss,html:curBody()}); }));
+      xbar.appendChild(mkx('📄 PDF','gh',function(){ EX().pdf({title:tt,subtitle:ss,html:curBody()}); }));
+      xbar.appendChild(mkx('📝 DOCX','mut',function(){ EX().docx({title:tt,subtitle:ss,html:curBody()}); }));
+      xbar.appendChild(mkx('📗 HWPX','mut',function(){ EX().hwpx({title:tt,subtitle:ss,html:curBody()}); }));
       card.appendChild(xbar);
     }
   }
