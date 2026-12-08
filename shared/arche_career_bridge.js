@@ -280,6 +280,10 @@
     try{ profiles=await listProfiles(); reports=await listAllReports(); }catch(e){ host.innerHTML='<div class="empty">불러오기 실패: '+esc(e.message||e)+'</div>'; return; }
     var names={}, grades={}; (window._students||[]).forEach(function(s){var k=s.id||s.student_id; names[k]=s.name||s.student_name; grades[k]=s.grade||s.student_grade||'';});
     if(window._activeStudent){ names[window._activeStudent.id]=window._activeStudent.name; grades[window._activeStudent.id]=window._activeStudent.grade||''; }
+    // [활성 학생] 상단에서 선택한 학생이 있으면 그 학생의 인터뷰·보고서만 표시 (다른 학생 자료가 따라오지 않도록)
+    var _act=(_track==='goip')?(window._gactive||window._activeStudent):(window._activeStudent||window._gactive);
+    if(_act&&_act.id){ names[_act.id]=_act.name||names[_act.id]; grades[_act.id]=_act.grade||grades[_act.id]||'';
+      profiles=profiles.filter(function(p){return p.student_id===_act.id;}); reports=reports.filter(function(r){return r.student_id===_act.id;}); }
     // [정합성] 대입(dae)/고입(goip) 메뉴별로 해당 track 학생만 표시 (학생 학년 기준)
     if(_track){ profiles=profiles.filter(function(p){ return gradeLevel(grades[p.student_id])===_track; }); reports=reports.filter(function(r){ return gradeLevel(grades[r.student_id])===_track; }); }
     host.innerHTML='';
