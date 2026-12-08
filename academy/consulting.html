@@ -1347,6 +1347,13 @@
         <div class="h1">진로 징검다리</div>
         <div class="sub">학생이 인터뷰로 스스로 관심·주제를 정하고, 컨설턴트는 AI 초안을 검토·수정해 맞춤 탐구 워크북을 전달합니다. 학생이 직접 작성·제출하면 질문·코칭으로 다음 탐구를 돕습니다. <b>생활기록부 미연동 · 대필 아님</b>(질문·구조만).</div>
         <div id="career-mount" style="margin-top:16px"></div>
+        <div id="design-section" style="margin-top:28px">
+          <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
+          <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
+          <div id="design-actions" style="display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap"><button class="btn" onclick="genDesign('subject')">① 주요과목 탐구 설계 생성</button><button class="btn" onclick="genDesign('changche')">② 창체 설계 생성</button></div>
+          <div id="design-priority-top"></div>
+          <div id="design-body"></div>
+        </div>
       </section>
 
             <!-- 수행평가 도우미 (독립 메뉴) -->
@@ -2355,6 +2362,7 @@ window.toggleMobileNav=toggleMobileNav;
 // 진로 징검다리(학생 주도 루프) 마운트 — v-sr(대입)/v-gdesign(고입) 공용
 function careerMount(which){
   var id=(which==='goip')?'career-mount-goip':'career-mount';
+  if(which!=='goip'&&window.renderDesign){ try{ renderDesign(); }catch(e){} }
   var m=document.getElementById(id);
   if(m&&window.ArcheCareerBridge){ try{ window.ArcheCareerBridge.mount(m); }catch(e){ m.innerHTML='<div style="padding:20px;color:#8b95a1">진로 징검다리 로드 실패: '+(e.message||e)+'</div>'; } }
 }
