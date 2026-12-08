@@ -1347,13 +1347,6 @@
         <div class="h1">진로 징검다리</div>
         <div class="sub">학생이 인터뷰로 스스로 관심·주제를 정하고, 컨설턴트는 AI 초안을 검토·수정해 맞춤 탐구 워크북을 전달합니다. 학생이 직접 작성·제출하면 질문·코칭으로 다음 탐구를 돕습니다. <b>생활기록부 미연동 · 대필 아님</b>(질문·구조만).</div>
         <div id="career-mount" style="margin-top:16px"></div>
-        <div id="design-section" style="margin-top:28px">
-          <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
-          <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
-          <div id="design-actions" style="display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap"><button class="btn" onclick="genDesign('subject')">① 주요과목 탐구 설계 생성</button><button class="btn" onclick="genDesign('changche')">② 창체 설계 생성</button></div>
-          <div id="design-priority-top"></div>
-          <div id="design-body"></div>
-        </div>
       </section>
 
             <!-- 수행평가 도우미 (독립 메뉴) -->
@@ -2292,7 +2285,7 @@ window.showLockOverlay = function(prod){
   try{ if(sm && window.ArcheParentHub && ArcheParentHub.renderSample){ host.innerHTML=''; ArcheParentHub.renderSample(host, sm.type, sm.title); } else { host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">이 상품의 샘플 미리보기는 준비 중입니다.</div>'; } }catch(e){ host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">샘플을 불러오지 못했습니다.</div>'; }
 };
 </script>
-<script src="/shared/arche_career_bridge.js?v=4"></script>
+<script src="/shared/arche_career_bridge.js?v=7"></script>
 <script src="/shared/arche_season_picker.js?v=10"></script>
 <script src="/shared/arche_b2c.js?v=3"></script>
 <script src="/shared/arche_b2c_dash.js?v=4"></script>
@@ -2362,7 +2355,6 @@ window.toggleMobileNav=toggleMobileNav;
 // 진로 징검다리(학생 주도 루프) 마운트 — v-sr(대입)/v-gdesign(고입) 공용
 function careerMount(which){
   var id=(which==='goip')?'career-mount-goip':'career-mount';
-  if(which!=='goip'&&window.renderDesign){ try{ renderDesign(); }catch(e){} }
   var m=document.getElementById(id);
   if(m&&window.ArcheCareerBridge){ try{ window.ArcheCareerBridge.mount(m); }catch(e){ m.innerHTML='<div style="padding:20px;color:#8b95a1">진로 징검다리 로드 실패: '+(e.message||e)+'</div>'; } }
 }
@@ -6190,7 +6182,7 @@ async function renderTopics(){
 async function genTopics(){ await genDesign(); if(window.renderTopics)renderTopics(); }
 // ── 학년별 순차 생성 · 서사 점검 · 코스웨어 전달 (arche-ai-next / courseware-publish) ──
 async function _pickDesignGrade(s,phase){
-  var def=(window._designGrade)||String(s.grade||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+  var def=(window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(s.grade):s.grade)||'').replace(/[^0-9]/g,'').charAt(0)||'1';
   var sel=document.getElementById('design-grade'); if(sel&&sel.value)def=sel.value;
   var v=sel&&sel.value?sel.value:window.prompt('생성할 학년을 입력하세요 (1, 2, 3)\n※ 한 번에 한 학년만 생성됩니다.',def);
   var g=parseInt(v,10); if(!(g>=1&&g<=3)){ if(v!==null)alert('1~3 중에서 입력하세요.'); return 0; }
@@ -6222,6 +6214,7 @@ async function _cwCall(body){
   var res=await fetch(SB_URL+'/functions/v1/courseware-publish',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify(body)});
   var d=await res.json(); if(!res.ok&&!d.blocked)throw new Error(d.error||'코스웨어 전달 오류'); return d;
 }
+function _narrTxt(x){ if(typeof x==='string')return x; if(x&&typeof x==='object'){ return (x.between?('['+x.between+'] '):'')+(x.issue||'')+(x.fix?(' → '+x.fix):''); } return String(x); }
 async function designNarrativeCheck(){
   var s=window._activeStudent; if(!s||!sb)return;
   var box=document.getElementById('design-narr'); if(!box)return; box.innerHTML='서사 점검 중…';
@@ -6231,8 +6224,8 @@ async function designNarrativeCheck(){
     var o=JSON.parse(d.text), sc=o.scores||{};
     box.innerHTML='<div style="font-weight:700;margin-bottom:6px">서사 점검 · 종합 '+esc(String(o.overall==null?'-':o.overall))+'점 · '+esc(o.verdict||'')+'</div>'
       +'<div style="font-size:12px;color:var(--ink-dim)">단계흐름 '+(sc.stage_flow||'-')+' · 연계 '+(sc.linkage||'-')+' · 수렴 '+(sc.convergence||'-')+' · 차별성 '+(sc.differentiation||'-')+' · 균형 '+(sc.balance||'-')+'</div>'
-      +((o.breaks||[]).length?'<div style="margin-top:6px;font-size:12px"><b>끊긴 지점</b><br>'+o.breaks.map(function(x){return '· '+esc(typeof x==='string'?x:JSON.stringify(x));}).join('<br>')+'</div>':'')
-      +((o.suggestions||[]).length?'<div style="margin-top:6px;font-size:12px"><b>보완 제안</b><br>'+o.suggestions.map(function(x){return '· '+esc(typeof x==='string'?x:JSON.stringify(x));}).join('<br>')+'</div>':'');
+      +((o.breaks||[]).length?'<div style="margin-top:6px;font-size:12px"><b>끊긴 지점</b><br>'+o.breaks.map(function(x){return '· '+esc(_narrTxt(x));}).join('<br>')+'</div>':'')
+      +((o.suggestions||[]).length?'<div style="margin-top:6px;font-size:12px"><b>보완 제안</b><br>'+o.suggestions.map(function(x){return '· '+esc(_narrTxt(x));}).join('<br>')+'</div>':'');
   }catch(e){ box.innerHTML='<span style="color:var(--risk)">서사 점검 실패: '+esc(e.message||e)+'</span>'; }
 }
 async function designPublishCourseware(){
@@ -6253,8 +6246,9 @@ renderDesign=async function(){
   await _renderDesignOrig.apply(this,arguments);
   try{
     if((window._designTrack||'dae')==='goip')return;
+    if(window._role==='stu'||window._role==='parent'||(document.body&&document.body.classList.contains('student-mode')))return; /* 학생에게는 컨설턴트 도구 숨김 */
     var body=document.getElementById('design-body'); if(!body||document.getElementById('design-tools'))return;
-    var cur=window._designGrade||String((window._activeStudent&&window._activeStudent.grade)||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+    var cur=window._designGrade||String((window.ArcheEffGrade?ArcheEffGrade(window._activeStudent&&window._activeStudent.grade):((window._activeStudent&&window._activeStudent.grade)||''))||'').replace(/[^0-9]/g,'').charAt(0)||'1';
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
     h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
       +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
