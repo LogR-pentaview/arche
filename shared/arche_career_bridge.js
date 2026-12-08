@@ -160,7 +160,7 @@
     else if(text){ h+='<h3 style="font-size:15px;color:#1A237E;margin:12px 0 4px">✍️ 탐구보고서</h3><div style="white-space:pre-wrap">'+esc(text)+'</div>'; }
     else h+=wsQaHtml(rep);
     return h; }
-  function EX(){ return window.ArcheExport||window.ArcheDocExport||null; }
+  function EX(){ return window.ArcheDocExport||window.ArcheExport||null; }
   function liveBar(getHtml,title,sub){
     var bar=el('<div class="row" style="margin-top:10px;border-top:1px dashed #e6e9f0;padding-top:10px"></div>');
     bar.appendChild(el('<div style="width:100%;font-size:11.5px;color:#8b95a1;margin-bottom:4px">📤 내보내기 (지금 작성한 내용)</div>'));
@@ -223,15 +223,18 @@
     var ov=ovOpen(); var a=(prev&&prev.answers)||{};
     var box=el('<div class="acb"><div class="card"><h2 style="margin:0 0 3px">나를 알아가는 인터뷰</h2><div class="note" style="margin-bottom:8px">처음 한 번만 — 이 인터뷰를 보고 맞춤 탐구 설계도를 보내줘요. (⚠️ 생기부 붙여넣기 말고 내 생각을 내 말로!)</div></div></div>');
     var card=box.querySelector('.card'); ov.querySelector('.bd').appendChild(box);
+    var _pk='arche_profdraft_'+sid, _pd={}; try{ _pd=JSON.parse(localStorage.getItem(_pk)||'{}')||{}; }catch(_e){}
+    if(!prev||!prev.answers) a=_pd;
     PROFILE_QS.forEach(function(q){ card.appendChild(el('<div style="margin-top:10px"><div style="font-size:12.5px;font-weight:800;color:#1A237E;margin-bottom:4px">'+esc(q.q)+'</div><textarea data-id="'+q.id+'" rows="'+(q.id==='field'?1:3)+'">'+esc(a[q.id]||'')+'</textarea></div>')); });
     var msg=el('<div class="note" id="pmsg"></div>'); card.appendChild(msg);
+    card.addEventListener('input',function(){ try{ var d={}; card.querySelectorAll('textarea[data-id]').forEach(function(t){ d[t.getAttribute('data-id')]=t.value; }); localStorage.setItem(_pk,JSON.stringify(d)); msg.style.color='#137a44'; msg.textContent='자동저장됨(이 기기)'; }catch(_e){} });
     var btn=el('<div class="row"><button class="act pri">인터뷰 제출</button></div>'); card.appendChild(btn);
     btn.querySelector('button').addEventListener('click', async function(){
       var ans={}; card.querySelectorAll('textarea[data-id]').forEach(function(t){ ans[t.getAttribute('data-id')]=t.value.trim(); });
       if(!ans.q_interest&&!ans.field){ msg.style.color='#c0313d'; msg.textContent='관심사나 관심 분야는 적어 주세요.'; return; }
       this.disabled=true; msg.style.color='#6b7688'; msg.textContent='제출 중…';
       try{ var res=await saveProfile(sid, ans.field||null, ans); if(res&&res.error)throw res.error;
-        msg.style.color='#137a44'; msg.textContent='제출 완료! 맞춤 설계도를 기다려 주세요.';
+        msg.style.color='#137a44'; msg.textContent='제출 완료! 맞춤 설계도를 기다려 주세요.'; try{ localStorage.removeItem(_pk); }catch(_e){}
         setTimeout(function(){ ov.remove(); remount(container,'student'); },800);
       }catch(e){ this.disabled=false; msg.style.color='#c0313d'; msg.textContent='제출 실패: '+(e.message||e); }
     });
@@ -251,6 +254,8 @@
         +'<span id="pf-cc" style="font-size:11px;color:var(--ink-mute,#8b95a1)">0자</span></div>');
     var ed=el('<div class="ed" id="pf-ed" contenteditable="true" data-ph="설계도 질문에 답하며, 내가 조사·생각한 내용을 자유롭게 써보세요" style="width:100%;min-height:240px;background:var(--panel-2,#fbfcfe);border:1px solid var(--line,#dfe3ec);border-radius:11px;padding:13px 14px;color:var(--ink,#191f28);font-size:13.5px;line-height:1.9;outline:none;box-sizing:border-box;word-break:keep-all"></div>'); card.appendChild(ed);
     function cbEdCount(){ var c=card.querySelector('#pf-cc'); if(!c)return; if(window.pfEdLen){try{c.textContent=pfEdLen()+'자';return;}catch(_e){}} c.textContent=((ed.innerText||ed.textContent||'').length)+'자'; }
+    var _dk='arche_wsdraft_'+sid+'_'+(rep.id||''); try{ var _dv=localStorage.getItem(_dk); if(_dv&&!ed.innerHTML.trim()){ ed.innerHTML=_dv; } }catch(_e){}
+    var _dt=null; ed.addEventListener('input',function(){ clearTimeout(_dt); _dt=setTimeout(function(){ try{ localStorage.setItem(_dk,ed.innerHTML); var m=card.querySelector('#wmsg'); if(m){ m.style.color='#137a44'; m.textContent='자동저장됨(이 기기)'; } }catch(_e){} },800); });
     ed.addEventListener('input', cbEdCount); ed.addEventListener('paste', function(){ setTimeout(cbEdCount,30); }); cbEdCount();
     var msg=el('<div class="note" id="wmsg"></div>'); card.appendChild(msg);
     var row=el('<div class="row"><button class="act pri" id="wsub">📤 저장 후 제출</button></div>'); card.appendChild(row);
@@ -273,7 +278,7 @@
         tm=wi&&wi.tm||null; if(wi&&wi.verdict&&wi.verdict.tier){ var tr=wi.verdict.tier; vSummary={tier:tr, composite:(wi.verdict.composite!=null?Math.round(wi.verdict.composite):null)}; } } }catch(e){}
       try{ var answers={ text:t, html:html, typing_meta:tm, submitted_at:new Date().toISOString() };
         var res=await submitAnswers(sid, rep.id, rep.topic||rep.title, rep.field, answers); if(res&&res.error)throw res.error;
-        msg.style.color='#137a44'; msg.textContent='제출 완료! 🎉 잠시 후 사후 회고가 열려요.';
+        msg.style.color='#137a44'; msg.textContent='제출 완료! 🎉 잠시 후 사후 회고가 열려요.'; try{ localStorage.removeItem(_dk); }catch(_e){}
         try{ if(window.sb) window.sb.from('app_notifications').insert({academy_id:acadId(), student_id:sid, recipient:'con', kind:'design', title:((stu&&stu.name)?('['+stu.name+'] '):'')+'진로 탐구보고서 제출', body:''+CH+'가 탐구보고서를 제출했어요. 평가·코칭을 진행해 주세요.', view:(window._designTrack==='goip'?'gdesign':'sr')}); }catch(_e){}
         // 워크북 오버레이(최상위 z-index)를 먼저 닫고 → 사후 회고 인터뷰를 깨끗한 화면에 표시
         setTimeout(function(){
@@ -306,7 +311,12 @@
     try{ if(window.pfEdPaste) ed.addEventListener('paste',window.pfEdPaste); }catch(e){}
     try{ if(window.ArcheIntegrity) ArcheIntegrity.attach(ed); }catch(e){}
     var msg=el('<div class="note" id="wmsg"></div>'); card.appendChild(msg);
-    var row=el('<div class="row"><button class="act pri" id="isave">💾 저장</button></div>'); card.appendChild(row);
+    var row=el('<div class="row"><button class="act pri" id="isave">💾 지금 저장</button><span class="note" style="align-self:center">입력하면 자동으로 저장돼요</span></div>'); card.appendChild(row);
+    var _at=null, _saving=false, _last=it.submission||'';
+    async function autoSave(silent){ var html=ed.innerHTML; if(html===_last||_saving)return; var t=(ed.innerText||'').trim(); if(!t&&!/<img|math-node/i.test(html))return; _saving=true; try{ var up=await window.sb.from('design_items').update({submission:html,submitted_at:new Date().toISOString()}).eq('id',it.id); if(up&&up.error)throw up.error; _last=html; it.submission=html; var d=new Date(); msg.style.color='#137a44'; msg.textContent='자동저장됨 '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }catch(e){ msg.style.color='#c0313d'; msg.textContent='자동저장 실패: '+(e.message||e); } _saving=false; }
+    ed.addEventListener('input',function(){ clearTimeout(_at); _at=setTimeout(autoSave,1500); });
+    ed.addEventListener('blur',function(){ clearTimeout(_at); autoSave(); });
+    var _xb=ov.querySelector('.acb-ovx button'); if(_xb)_xb.addEventListener('click',function(){ clearTimeout(_at); autoSave(); },true);
     card.appendChild(liveBar(function(){ return ed.innerHTML; }, it.title||'탐구 활동', (stu.name?stu.name+' · ':'')+(it.area||'진로 징검다리')));
     row.querySelector('#isave').addEventListener('click', async function(){
       var t=(ed.innerText||ed.textContent||'').trim(); var html=ed.innerHTML;
