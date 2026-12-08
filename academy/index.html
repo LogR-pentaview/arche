@@ -2433,7 +2433,7 @@ window.showLockOverlay = function(prod){
   try{ if(sm && window.ArcheParentHub && ArcheParentHub.renderSample){ host.innerHTML=''; ArcheParentHub.renderSample(host, sm.type, sm.title); } else { host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">이 상품의 샘플 미리보기는 준비 중입니다.</div>'; } }catch(e){ host.innerHTML='<div style="padding:20px;color:#8b95a1;font-size:12.5px;text-align:center">샘플을 불러오지 못했습니다.</div>'; }
 };
 </script>
-<script src="/shared/arche_career_bridge.js?v=10"></script>
+<script src="/shared/arche_career_bridge.js?v=11"></script>
 <script src="/shared/arche_season_picker.js?v=10"></script>
 <script src="/shared/arche_b2c.js?v=3"></script>
 <script src="/shared/arche_b2c_dash.js?v=4"></script>
@@ -6264,7 +6264,7 @@ async function hwpxBuildFromHtml(title,html){
     if(ch.nodeType!==1) return;
     var tag=ch.tagName.toLowerCase();
     if(tag==='table'){ tableBlock(ch); return; }
-    if(tag==='img'){ var s=ch.getAttribute('src')||''; if(s){ flush(); var ph={type:'image',pending:s}; blocks.push(ph); imgSrcs.push(ph); } return; }
+    if(tag==='img'){ var s=ch.getAttribute('src')||''; if(s){ flush(); var ph={type:'image',pending:s,dw:parseInt(ch.getAttribute('width')||'0',10)||0}; blocks.push(ph); imgSrcs.push(ph); } return; }
     if(tag==='svg'||tag==='canvas'){ flush(); blocks.push({type:'p',text:'※ 그래프/도형은 이 HWPX에 포함되지 않았습니다(이미지 필요 시 DOCX·PDF 이용).'}); return; }
     if(tag==='br'){ flush(); return; }
     if(BLOCK[tag]){ flush(); walk(ch); flush(); return; }
@@ -6278,7 +6278,7 @@ async function hwpxBuildFromHtml(title,html){
     var got=await hwpxImgLoad(ph.pending);
     if(got){
       var id='BIN'+('0000'+n).slice(-4); n++;
-      var maxW=520; var dispW=Math.min(got.w||300,maxW); var dispH=Math.round(dispW*(got.h||200)/(got.w||300));
+      var maxW=520; var dispW=ph.dw?ph.dw:Math.min(got.w||300,maxW); var dispH=Math.round(dispW*(got.h||200)/(got.w||300));
       ph.ref=id; ph.w=dispW; ph.h=dispH; images.push({id:id,ext:got.ext,bytes:got.bytes});
     } else {
       ph.type='p'; ph.text='※ 이미지는 이 HWPX에 포함되지 않았습니다(이미지 필요 시 DOCX·PDF 이용).';
@@ -6321,11 +6321,72 @@ function pfOpenMath(){ var ed=document.getElementById('pf-ed'); if(!ed)return; w
   function fn(t){ return String(t||'문서').replace(/[\\/:*?"<>|]+/g,'_').slice(0,60); }
   function dl(blob,name){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1200); }
   function xe(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  /* ---- LaTeX → OMML (Word/한글 수식) ---- */
+  var SYM={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',vartheta:'ϑ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'φ',chi:'χ',psi:'ψ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',cdot:'·',times:'×',pm:'±',mp:'∓',div:'÷',le:'≤',leq:'≤',ge:'≥',geq:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',propto:'∝',infty:'∞',to:'→',rightarrow:'→',leftarrow:'←',leftrightarrow:'↔',Rightarrow:'⇒',Leftarrow:'⇐',Leftrightarrow:'⇔',in:'∈',notin:'∉',cup:'∪',cap:'∩',subset:'⊂',supset:'⊃',subseteq:'⊆',supseteq:'⊇',partial:'∂',nabla:'∇',cdots:'⋯',ldots:'…',dots:'…',degree:'°',circ:'∘',prime:'′',angle:'∠',triangle:'△',therefore:'∴',because:'∵',forall:'∀',exists:'∃',emptyset:'∅',perp:'⊥',parallel:'∥',ll:'≪',gg:'≫',mid:'∣',star:'⋆',bullet:'•',lbrace:'{',rbrace:'}',langle:'⟨',rangle:'⟩'};
+  var FUNC={sin:1,cos:1,tan:1,cot:1,sec:1,csc:1,log:1,ln:1,exp:1,lim:1,min:1,max:1,sup:1,inf:1,det:1,arcsin:1,arccos:1,arctan:1,sinh:1,cosh:1,tanh:1,gcd:1,deg:1,mod:1};
+  var NARY={sum:'∑',prod:'∏',int:'∫',oint:'∮',iint:'∬',iiint:'∭',bigcup:'⋃',bigcap:'⋂'};
+  function tex2omml(src){
+    var s=String(src||''), i=0, L=s.length;
+    var RP='<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math"/></w:rPr>';
+    function R(t,plain){ return '<m:r>'+(plain?'<m:rPr><m:sty m:val="p"/></m:rPr>':'')+RP+'<m:t xml:space="preserve">'+xe(t)+'</m:t></m:r>'; }
+    function ws(){ while(i<L&&/\s/.test(s[i]))i++; }
+    function readCmd(){ var j=i+1; if(j<L&&/[A-Za-z]/.test(s[j])){ while(j<L&&/[A-Za-z]/.test(s[j]))j++; } else j++; var c=s.slice(i+1,j); i=j; return c; }
+    function group(){ ws(); if(s[i]==='{'){ i++; var r=seq('}'); if(s[i]==='}')i++; return r; } return atom(true)||''; }
+    function rawGroup(){ ws(); if(s[i]==='{'){ var d=1,j=i+1; while(j<L&&d>0){ if(s[j]==='{')d++; else if(s[j]==='}')d--; j++; } var t=s.slice(i+1,j-1); i=j; return t; } var c=s[i]||''; i++; return c; }
+    function E(x){ return '<m:e>'+(x||R(''))+'</m:e>'; }
+    function atom(noScripts){
+      ws(); if(i>=L)return ''; var c=s[i], out='';
+      if(c==='{'){ i++; out=seq('}'); if(s[i]==='}')i++; }
+      else if(c==='\\'){ var cmd=readCmd();
+        if(cmd==='frac'||cmd==='dfrac'||cmd==='tfrac'){ var a=group(), b=group(); out='<m:f><m:num>'+(a||R(''))+'</m:num><m:den>'+(b||R(''))+'</m:den></m:f>'; }
+        else if(cmd==='sqrt'){ var deg=''; ws(); if(s[i]==='['){ var j=s.indexOf(']',i); deg=s.slice(i+1,j); i=j+1; } var b2=group(); out='<m:rad><m:radPr>'+(deg?'':'<m:degHide m:val="1"/>')+'</m:radPr><m:deg>'+(deg?R(deg):'')+'</m:deg>'+E(b2)+'</m:rad>'; }
+        else if(NARY[cmd]){ var sub='',sup='',had=false; for(;;){ ws(); if(s[i]==='_'){ i++; sub=group(); had=true; } else if(s[i]==='^'){ i++; sup=group(); had=true; } else break; } var oper=atom(true); var lim=(cmd==='int'||cmd==='oint'||cmd==='iint'||cmd==='iiint')?'subSup':'undOvr'; out='<m:nary><m:naryPr><m:chr m:val="'+NARY[cmd]+'"/><m:limLoc m:val="'+lim+'"/>'+(sub?'':'<m:subHide m:val="1"/>')+(sup?'':'<m:supHide m:val="1"/>')+'</m:naryPr><m:sub>'+sub+'</m:sub><m:sup>'+sup+'</m:sup>'+E(oper)+'</m:nary>'; noScripts=true; }
+        else if(cmd==='left'){ ws(); var bc=s[i]; if(bc==='\\'){ var bcmd=readCmd(); bc=(bcmd==='{'||bcmd==='lbrace')?'{':(bcmd==='langle'?'⟨':(bcmd==='|'?'‖':'')); } else i++; var inner=seq('\\right'); var ec=''; if(s.substr(i,6)==='\\right'){ i+=6; ws(); ec=s[i]; if(ec==='\\'){ var ecmd=readCmd(); ec=(ecmd==='}'||ecmd==='rbrace')?'}':(ecmd==='rangle'?'⟩':(ecmd==='|'?'‖':'')); } else i++; } out='<m:d><m:dPr><m:begChr m:val="'+(bc==='.'?'':xe(bc))+'"/><m:endChr m:val="'+(ec==='.'?'':xe(ec))+'"/></m:dPr>'+E(inner)+'</m:d>'; }
+        else if(cmd==='text'||cmd==='mathrm'||cmd==='textrm'||cmd==='operatorname'||cmd==='mathbf'||cmd==='mathit'){ out=R(rawGroup(),true); }
+        else if(cmd==='overline'||cmd==='bar'){ out='<m:bar><m:barPr><m:pos m:val="top"/></m:barPr>'+E(group())+'</m:bar>'; }
+        else if(cmd==='underline'){ out='<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr>'+E(group())+'</m:bar>'; }
+        else if(cmd==='vec'||cmd==='overrightarrow'){ out='<m:acc><m:accPr><m:chr m:val="→"/></m:accPr>'+E(group())+'</m:acc>'; }
+        else if(cmd==='hat'){ out='<m:acc><m:accPr><m:chr m:val="^"/></m:accPr>'+E(group())+'</m:acc>'; }
+        else if(cmd==='tilde'){ out='<m:acc><m:accPr><m:chr m:val="~"/></m:accPr>'+E(group())+'</m:acc>'; }
+        else if(cmd==='lim'){ ws(); if(s[i]==='_'){ i++; var lm=group(); out='<m:limLow><m:e>'+R('lim',true)+'</m:e><m:lim>'+lm+'</m:lim></m:limLow>'; noScripts=true; } else out=R('lim',true); }
+        else if(FUNC[cmd]){ out=R(cmd,true); }
+        else if(cmd===','||cmd===';'||cmd===':'||cmd==='quad'||cmd==='qquad'||cmd===' '){ out=R(' '); }
+        else if(cmd==='!'||cmd==='displaystyle'||cmd==='limits'||cmd==='nolimits'){ out=''; }
+        else if(cmd==='{'||cmd==='}'||cmd==='%'||cmd==='$'||cmd==='_'||cmd==='&'||cmd==='#'){ out=R(cmd); }
+        else if(SYM[cmd]){ out=R(SYM[cmd]); }
+        else out=R(cmd);
+      }
+      else if(c==='^'||c==='_'){ out=''; }
+      else if(/[A-Za-z]/.test(c)){ i++; out=R(c); }
+      else if(/[0-9.]/.test(c)){ var j2=i; while(j2<L&&/[0-9.]/.test(s[j2]))j2++; out=R(s.slice(i,j2)); i=j2; }
+      else { i++; out=R(c==='-'?'−':c); }
+      if(noScripts)return out;
+      var sb='',sp='';
+      for(;;){ ws(); if(s[i]==='_'){ i++; sb=group(); } else if(s[i]==='^'){ i++; sp=group(); } else break; }
+      if(sb&&sp)return '<m:sSubSup><m:e>'+out+'</m:e><m:sub>'+sb+'</m:sub><m:sup>'+sp+'</m:sup></m:sSubSup>';
+      if(sp)return '<m:sSup><m:e>'+out+'</m:e><m:sup>'+sp+'</m:sup></m:sSup>';
+      if(sb)return '<m:sSub><m:e>'+out+'</m:e><m:sub>'+sb+'</m:sub></m:sSub>';
+      return out; }
+    function seq(end){ var out=''; for(;;){ ws(); if(i>=L)break; if(end==='}'&&s[i]==='}')break; if(end==='\\right'&&s.substr(i,6)==='\\right')break; var a=atom(); if(!a&&i<L&&(s[i]==='^'||s[i]==='_'))i++; out+=a; } return out; }
+    return '<m:oMath>'+seq('')+'</m:oMath>';
+  }
+  // LaTeX → PNG data URI (MathJax SVG). HWPX용
+  function loadMathJax(){ if(window.MathJax&&MathJax.tex2svgPromise)return Promise.resolve(window.MathJax);
+    return new Promise(function(res,rej){ window.MathJax=window.MathJax||{svg:{fontCache:'none'},startup:{typeset:false}}; var urls=['https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js','https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.js']; var k=0; (function next(){ if(window.MathJax&&MathJax.tex2svgPromise)return res(window.MathJax); if(k>=urls.length)return rej(new Error('수식 렌더러를 불러오지 못했어요')); var sc=document.createElement('script'); sc.src=urls[k++]; sc.onload=function(){ var t=0; (function w(){ if(window.MathJax&&MathJax.tex2svgPromise)return res(window.MathJax); if(++t>100)return next(); setTimeout(w,100); })(); }; sc.onerror=next; document.head.appendChild(sc); })(); }); }
+  async function mathPng(latex){ var MJ=await loadMathJax(); var node=await MJ.tex2svgPromise(latex,{display:false}); var svg=node.querySelector('svg'); var ex=function(a){ var v=svg.getAttribute(a)||''; return parseFloat(v)*(/ex/.test(v)?8:1); };
+    var w=Math.max(4,Math.round(ex('width')*1.3)), h=Math.max(4,Math.round(ex('height')*1.3)); svg.setAttribute('width',w*3); svg.setAttribute('height',h*3); svg.setAttribute('xmlns','http://www.w3.org/2000/svg'); svg.setAttribute('color','#000'); svg.style.cssText='';
+    var xml=new XMLSerializer().serializeToString(svg).replace(/currentColor/g,'#000000');
+    var img=new Image(); await new Promise(function(r,j){ img.onload=r; img.onerror=function(){ j(new Error('수식 변환 실패')); }; img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml); });
+    var cv=document.createElement('canvas'); cv.width=w*3; cv.height=h*3; var cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(img,0,0,cv.width,cv.height); return {url:cv.toDataURL('image/png'),w:w,h:h}; }
   function loadFflate(){ if(window.fflate)return Promise.resolve(window.fflate);
     var urls=['https://cdnjs.cloudflare.com/ajax/libs/fflate/0.8.2/umd/index.min.js','https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js','https://unpkg.com/fflate@0.8.2/umd/index.js'];
     return new Promise(function(res,rej){ var i=0; (function next(){ if(window.fflate)return res(window.fflate); if(i>=urls.length)return rej(new Error('압축 라이브러리를 불러오지 못했어요(네트워크 확인)')); var sc=document.createElement('script'); sc.src=urls[i++]; sc.onload=function(){ window.fflate?res(window.fflate):next(); }; sc.onerror=next; document.head.appendChild(sc); })(); }); }
-  // 수식 노드는 LaTeX 텍스트로 치환(KaTeX 렌더 중복 방지)
-  function prep(html){ var d=document.createElement('div'); d.innerHTML=html||''; Array.prototype.forEach.call(d.querySelectorAll('.math-node'),function(n){ n.replaceWith(document.createTextNode(' '+(n.getAttribute('data-latex')||n.textContent||'')+' ')); }); return d.innerHTML; }
+  // 수식 노드 처리: docx=마커(OMML 변환), hwpx=PNG 이미지
+  async function prep(html,mode){ var d=document.createElement('div'); d.innerHTML=html||''; var ns=Array.prototype.slice.call(d.querySelectorAll('.math-node'));
+    for(var k=0;k<ns.length;k++){ var n=ns[k], lx=n.getAttribute('data-latex')||n.textContent||'';
+      if(mode==='docx'){ n.replaceWith(document.createTextNode('\uE000'+lx+'\uE001')); }
+      else { try{ var r=await mathPng(lx); var im=document.createElement('img'); im.setAttribute('src',r.url); im.setAttribute('width',r.w); im.setAttribute('height',r.h); n.replaceWith(im); }catch(e){ n.replaceWith(document.createTextNode(' '+lx+' ')); } } }
+    return d.innerHTML; }
   function blocksOf(html){ var root=document.createElement('div'); root.innerHTML=html||''; var out=[],cur='',imgs=[];
     var BL={p:1,div:1,h1:1,h2:1,h3:1,h4:1,h5:1,h6:1,li:1,section:1,blockquote:1,pre:1,ul:1,ol:1};
     function flush(){ var t=cur.replace(/\s+/g,' ').trim(); if(t)out.push({type:'p',text:t}); cur=''; }
@@ -6339,7 +6400,11 @@ function pfOpenMath(){ var ed=document.getElementById('pf-ed'); if(!ed)return; w
     var ff=await loadFflate(); var bl=blocksOf(html); var media=[], n=0;
     for(var i=0;i<bl.imgs.length;i++){ var ph=bl.imgs[i]; var got=null; try{ got=await hwpxImgLoad(ph.src); }catch(_){ } if(got&&got.bytes){ n++; ph.rid='rId'+(100+n); ph.name='image'+n+'.'+(got.ext==='jpg'?'jpeg':got.ext); ph.cx=Math.round(Math.min(got.w||300,520)*9525); ph.cy=Math.round(Math.min(got.w||300,520)*(got.h||200)/(got.w||300)*9525); ph.n=n; media.push({name:ph.name,bytes:got.bytes,rid:ph.rid,ext:got.ext}); } else { ph.type='p'; ph.text='※ 이미지를 불러오지 못했습니다.'; } }
     var F='<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="Malgun Gothic" w:cs="Malgun Gothic"/>';
-    function para(t,o){ o=o||{}; return '<w:p><w:pPr><w:spacing w:after="'+(o.after==null?120:o.after)+'" w:line="360" w:lineRule="auto"/></w:pPr><w:r><w:rPr>'+F+(o.b?'<w:b/>':'')+'<w:sz w:val="'+(o.sz||22)+'"/></w:rPr><w:t xml:space="preserve">'+xe(t)+'</w:t></w:r></w:p>'; }
+    function run(t,o){ return t?'<w:r><w:rPr>'+F+(o.b?'<w:b/>':'')+'<w:sz w:val="'+(o.sz||22)+'"/></w:rPr><w:t xml:space="preserve">'+xe(t)+'</w:t></w:r>':''; }
+    function para(t,o){ o=o||{}; var parts=String(t).split(/\uE000([\s\S]*?)\uE001/), inner='';
+      for(var q=0;q<parts.length;q++){ if(q%2===0)inner+=run(parts[q],o); else { try{ inner+=tex2omml(parts[q]); }catch(_e){ inner+=run(parts[q],o); } } }
+      if(!parts.length||(parts.length===1&&!parts[0]))inner='<w:r><w:rPr>'+F+'</w:rPr><w:t></w:t></w:r>';
+      return '<w:p><w:pPr><w:spacing w:after="'+(o.after==null?120:o.after)+'" w:line="360" w:lineRule="auto"/></w:pPr>'+inner+'</w:p>'; }
     var body=para(title||'문서',{b:1,sz:36,after:80}); if(subtitle)body+=para(subtitle,{sz:20,after:240});
     bl.blocks.forEach(function(b){
       if(b.type==='p')body+=para(b.text);
@@ -6351,7 +6416,7 @@ function pfOpenMath(){ var ed=document.getElementById('pf-ed'); if(!ed)return; w
     var ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+Object.keys(exts).map(function(e){return '<Default Extension="'+e+'" ContentType="image/'+e+'"/>';}).join('')+'<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
     var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
     var drels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+media.map(function(m){return '<Relationship Id="'+m.rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'+m.name+'"/>';}).join('')+'</Relationships>';
-    var doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1300" w:bottom="1440" w:left="1300" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    var doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1300" w:bottom="1440" w:left="1300" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
     var files={'[Content_Types].xml':enc(ct),'_rels/.rels':enc(rels),'word/document.xml':enc(doc),'word/_rels/document.xml.rels':enc(drels)};
     media.forEach(function(m){ files['word/media/'+m.name]=m.bytes; });
     return ff.zipSync(files);
@@ -6360,8 +6425,8 @@ function pfOpenMath(){ var ed=document.getElementById('pf-ed'); if(!ed)return; w
     pdf:function(o){ var w=window.open('','_blank'); if(!w){alert('팝업이 차단되었습니다. 팝업 허용 후 다시 시도하세요.');return;}
       var doc='<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>'+esc(o.title||'')+'</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css"><style>body{font-family:"Noto Sans KR",-apple-system,sans-serif;max-width:760px;margin:38px auto;padding:0 26px;line-height:1.9;color:#111;word-break:keep-all}h1{font-size:22px;border-bottom:2px solid #333;padding-bottom:10px;margin-bottom:6px}.m{color:#667;font-size:12px;margin-bottom:16px}img{max-width:100%}</style></head><body><h1>'+esc(o.title||'')+'</h1><div class="m">'+esc(o.subtitle||'')+'</div><div>'+(o.html||'')+'</div><scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},450);};</scr'+'ipt></body></html>';
       w.document.open(); w.document.write(doc); w.document.close(); },
-    docx:async function(o){ try{ var z=await buildDocx(o.title,o.subtitle,prep(o.html)); dl(new Blob([z],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),fn(o.title)+'.docx'); }catch(e){ alert('DOCX 생성 실패: '+(e.message||e)); } },
-    hwpx:async function(o){ try{ await loadFflate(); var zip=await hwpxBuildFromHtml(o.title||'문서',prep(o.html)); dl(new Blob([zip],{type:'application/hwp+zip'}),fn(o.title)+'.hwpx'); }catch(e){ alert('HWPX 생성 실패: '+(e.message||e)); } }
+    docx:async function(o){ try{ var z=await buildDocx(o.title,o.subtitle,await prep(o.html,'docx')); dl(new Blob([z],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),fn(o.title)+'.docx'); }catch(e){ alert('DOCX 생성 실패: '+(e.message||e)); } },
+    hwpx:async function(o){ try{ await loadFflate(); var zip=await hwpxBuildFromHtml(o.title||'문서',await prep(o.html,'hwpx')); dl(new Blob([zip],{type:'application/hwp+zip'}),fn(o.title)+'.hwpx'); }catch(e){ alert('HWPX 생성 실패: '+(e.message||e)); } }
   };
   window.pfEdPaste=(typeof pfEdPaste==='function')?pfEdPaste:null;
 })();
@@ -7343,7 +7408,7 @@ async function genDesign(phase){
     genStep(phase==='changche'?'창체 4영역 활동을 구성 중…':'과목 간 연계 서사를 구성 중…');
     var kw='';
     try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:(s.career||s.target_major||''),field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
-    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(',')},'arche-ai-next');
+    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(','),golden:'★outline(탐구보고서 목차)은 반드시 2단계로 작성: 대목차 5~7개(서론~결론) + 각 대목차 아래 세부 항목 2~3개(예: "2. 현황 분석", "   2.1 ○○ 자료 조사", "   2.2 △△ 비교·분석"). 세부 항목마다 학생이 무엇을 조사·분석·작성하는지 구체적으로 명시. 배열 원소 하나가 한 줄. 문장 대필 금지(구조만).'},'arche-ai-next');
     if(d&&d.needs_courses){ showGen(false); if(body)body.innerHTML='<div style="padding:20px;color:var(--ink)">'+esc(d.message||'선택과목 확정 후 생성할 수 있어요.')+'</div>'; return; }
     var o=JSON.parse(d.text);
     genStep('설계를 저장하는 중…');
