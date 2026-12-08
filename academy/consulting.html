@@ -5704,6 +5704,7 @@ async function genDesign(phase){
   if((window._designTrack||'dae')==='goip'){ return genGDesignItems(phase); }
   const body=document.getElementById('design-body');
   const s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
+  var tg=await _pickDesignGrade(s,phase); if(!tg)return;
   showGen(true, phase==='changche'?'창체활동을 설계하고 있어요…':'주요과목 탐구활동을 설계하고 있어요…');
   try{
     genStep('학생 자료를 불러오는 중…');
@@ -5727,14 +5728,23 @@ async function genDesign(phase){
     var major=(subjList.length?subjList:['국어','영어','수학','과학','사회']);
     var avoidTxt=await otherStudentTopics(s,'dae');
     genStep(phase==='changche'?'창체 4영역 활동을 구성 중…':'과목 간 연계 서사를 구성 중…');
-    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:(s.grade||''),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4});
+    var tgCourses=(phase==='subject'&&tg>=2)?await _confirmedCourses(s,tg):[];
+    var kw='';
+    try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:(s.career||s.target_major||''),field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
+    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(',')},'arche-ai-next');
+    if(d&&d.needs_courses){ showGen(false); if(body)body.innerHTML='<div style="padding:20px;color:var(--ink)">'+esc(d.message||'선택과목 확정 후 생성할 수 있어요.')+'</div>'; return; }
     var o=JSON.parse(d.text);
     genStep('설계를 저장하는 중…');
     if(o.done&&o.done.length){ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{done:o.done||[],priority:o.priority||'',narrative:o.narrative||''}}); }
     // phase별 부분 삭제 후 삽입
-    if(phase==='changche'){ await sb.from('design_items').delete().eq('student_id',s.id).in('area',['자율','진로','동아리']); }
-    else { await sb.from('design_items').delete().eq('student_id',s.id).eq('area','과세특'); }
-    var todo=(o.todo||[]).map(function(t){return {student_id:s.id,grade:String(t.grade||''),sem:t.sem||'',subject:t.subject||'',area:t.area||(phase==='changche'?'자율':'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:t.seq||0,status:'예정',sent:false};});
+    var _old=await sb.from('design_items').select('id,grade,area,status,sent,approved,submission').eq('student_id',s.id);
+    var _ids=(_old.data||[]).filter(function(x){
+      var g=String(x.grade||'').replace(/[^0-9]/g,'').charAt(0);
+      var isCh=['자율','진로','동아리','봉사'].indexOf(x.area)>=0;
+      return g===String(tg) && (phase==='changche'?isCh:!isCh) && !x.sent && !x.approved && !x.submission && (!x.status||x.status==='예정');
+    }).map(function(x){return x.id;});
+    if(_ids.length) await sb.from('design_items').delete().in('id',_ids);
+    var todo=(o.todo||[]).map(function(t){return {student_id:s.id,stage:t.stage||null,differentiator:t.differentiator||null,grade:String(t.grade||tg),sem:t.sem||'',subject:t.subject||'',area:t.area||(phase==='changche'?'자율':'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:t.seq||0,status:'예정',sent:false};});
     if(todo.length)await sb.from('design_items').insert(todo);
     await logDesignGen(s,'dae',phase);
     showGen(false);
@@ -6170,6 +6180,82 @@ async function renderTopics(){
   body.innerHTML='<div class="topic-grid">'+topics.map(function(t){var col=DI_COL[t.status]||'var(--ink-mute)';return '<div class="topic" onclick="jump(\'sr\')"><span class="tf tf-sasetuk">'+esc(t.subject||t.area||'탐구')+' <b style="color:'+col+'">· '+esc(t.status||'')+'</b></span><div class="tt">'+esc(t.title||'')+'</div><div style="font-size:11px;color:var(--ink-mute);margin-top:8px;line-height:1.6">'+esc((t.detail||'').slice(0,120))+'</div><div class="go">진로 징검다리 →</div></div>';}).join('')+'</div>';
 }
 async function genTopics(){ await genDesign(); if(window.renderTopics)renderTopics(); }
+// ── 학년별 순차 생성 · 서사 점검 · 코스웨어 전달 (arche-ai-next / courseware-publish) ──
+async function _pickDesignGrade(s,phase){
+  var def=(window._designGrade)||String(s.grade||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+  var sel=document.getElementById('design-grade'); if(sel&&sel.value)def=sel.value;
+  var v=sel&&sel.value?sel.value:window.prompt('생성할 학년을 입력하세요 (1, 2, 3)\n※ 한 번에 한 학년만 생성됩니다.',def);
+  var g=parseInt(v,10); if(!(g>=1&&g<=3)){ if(v!==null)alert('1~3 중에서 입력하세요.'); return 0; }
+  window._designGrade=String(g);
+  if(g>1){
+    var r=await sb.from('design_items').select('grade,approved,status').eq('student_id',s.id);
+    var prev=(r.data||[]).filter(function(x){var xg=parseInt(String(x.grade||'').replace(/[^0-9]/g,'').charAt(0),10);return xg&&xg<g;});
+    if(!prev.length){ if(!confirm('고'+(g-1)+' 이전 학년 설계가 없습니다. 그래도 고'+g+'만 생성할까요?'))return 0; }
+    else if(prev.some(function(x){return !x.approved&&x.status!=='완료';})){ if(!confirm('이전 학년 항목 중 승인·완료되지 않은 것이 있습니다.\n서사 연결이 약해질 수 있어요. 계속할까요?'))return 0; }
+  }
+  return g;
+}
+async function _confirmedCourses(s,tg){
+  var out=[];
+  try{
+    var r=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','course_roadmap').order('measured_at',{ascending:false}).limit(1);
+    var p=(r.data&&r.data[0]&&r.data[0].payload)||{};
+    var phases=p.phases||p.roadmap||p.items||[];
+    (Array.isArray(phases)?phases:[]).forEach(function(ph){
+      var sem=String(ph.sem||ph.term||ph.label||'');
+      if(sem.indexOf(tg+'-')!==0 && sem.indexOf('고'+tg)!==0) return;
+      (ph.courses||ph.subjects||[]).forEach(function(c){ var n=(typeof c==='string')?c:(c.name||c.subject||c.title); if(n&&out.indexOf(n)<0)out.push(n); });
+    });
+  }catch(e){}
+  return out;
+}
+async function _cwCall(body){
+  var sess=(await sb.auth.getSession()).data.session;
+  var res=await fetch(SB_URL+'/functions/v1/courseware-publish',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify(body)});
+  var d=await res.json(); if(!res.ok&&!d.blocked)throw new Error(d.error||'코스웨어 전달 오류'); return d;
+}
+async function designNarrativeCheck(){
+  var s=window._activeStudent; if(!s||!sb)return;
+  var box=document.getElementById('design-narr'); if(!box)return; box.innerHTML='서사 점검 중…';
+  try{
+    var r=await sb.from('design_items').select('grade,sem,subject,area,title,detail,stage,differentiator').eq('student_id',s.id).order('grade').order('sem');
+    var d=await callAI('narrative_check',{items:r.data||[],career:(s.career||s.target_major||''),field:'',keywords:''},'arche-ai-next');
+    var o=JSON.parse(d.text), sc=o.scores||{};
+    box.innerHTML='<div style="font-weight:700;margin-bottom:6px">서사 점검 · 종합 '+esc(String(o.overall==null?'-':o.overall))+'점 · '+esc(o.verdict||'')+'</div>'
+      +'<div style="font-size:12px;color:var(--ink-dim)">단계흐름 '+(sc.stage_flow||'-')+' · 연계 '+(sc.linkage||'-')+' · 수렴 '+(sc.convergence||'-')+' · 차별성 '+(sc.differentiation||'-')+' · 균형 '+(sc.balance||'-')+'</div>'
+      +((o.breaks||[]).length?'<div style="margin-top:6px;font-size:12px"><b>끊긴 지점</b><br>'+o.breaks.map(function(x){return '· '+esc(typeof x==='string'?x:JSON.stringify(x));}).join('<br>')+'</div>':'')
+      +((o.suggestions||[]).length?'<div style="margin-top:6px;font-size:12px"><b>보완 제안</b><br>'+o.suggestions.map(function(x){return '· '+esc(typeof x==='string'?x:JSON.stringify(x));}).join('<br>')+'</div>':'');
+  }catch(e){ box.innerHTML='<span style="color:var(--risk)">서사 점검 실패: '+esc(e.message||e)+'</span>'; }
+}
+async function designPublishCourseware(){
+  var s=window._activeStudent; if(!s||!sb)return;
+  var sel=document.getElementById('design-grade'); var g=parseInt(sel&&sel.value||window._designGrade||'1',10);
+  try{
+    var p=await _cwCall({action:'publish',student_id:s.id,grade:g,dry_run:true});
+    if(p.blocked){ if(!confirm('전달 조건 미충족: '+(p.reason||'')+'\n그래도 초안으로 전달할까요?'))return; }
+    else if(p.already){ alert('이미 전달된 코스가 있습니다.'); return; }
+    else if(!confirm('고'+g+' 설계를 코스웨어 초안으로 만듭니다.\n(학생에게는 활성화 전까지 보이지 않아요)'))return;
+    var r=await _cwCall({action:'publish',student_id:s.id,grade:g,skip_gate:!!p.blocked});
+    alert(r.published?'코스웨어 초안 생성 완료. 코스 관리에서 검토 후 활성화하세요.':(r.reason||'처리되지 않았습니다.'));
+  }catch(e){ alert('코스웨어 전달 실패: '+(e.message||e)); }
+}
+window.designNarrativeCheck=designNarrativeCheck; window.designPublishCourseware=designPublishCourseware;
+var _renderDesignOrig=renderDesign;
+renderDesign=async function(){
+  await _renderDesignOrig.apply(this,arguments);
+  try{
+    if((window._designTrack||'dae')==='goip')return;
+    var body=document.getElementById('design-body'); if(!body||document.getElementById('design-tools'))return;
+    var cur=window._designGrade||String((window._activeStudent&&window._activeStudent.grade)||'').replace(/[^0-9]/g,'').charAt(0)||'1';
+    var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
+    h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
+      +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
+      +'<button class="btn" onclick="designNarrativeCheck()">서사 점검</button>'
+      +'<button class="btn" onclick="designPublishCourseware()">코스웨어로 전달(초안)</button></div><div id="design-narr" style="margin-top:10px"></div>';
+    body.insertBefore(h,body.firstChild);
+  }catch(e){}
+};
+
 async function renderRmCourse(){
   const body=document.getElementById('rmcourse-body'); if(!body)return;
   if(!window._activeStudent||!sb){ body.innerHTML='<div style="color:var(--ink-mute);padding:20px">[학생 관리]에서 학생을 활성화하세요.</div>'; return; }
@@ -6917,10 +7003,10 @@ async function saveParsedSetech(){
 }
 
 /* ===== AI (학원 자체 키 · 엣지함수) ===== */
-async function callAI(task,payload){
+async function callAI(task,payload,fn){
   if(!sb) throw new Error('DB 미로드');
   var sess=(await sb.auth.getSession()).data.session;
-  var res=await fetch(SB_URL+'/functions/v1/arche-ai',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify({task:task,payload:payload})});
+  var res=await fetch(SB_URL+'/functions/v1/'+(fn||'arche-ai'),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify({task:task,payload:payload})});
   var d=await res.json();
   if(!res.ok){
     if(d.demo_exhausted||d.demo_expired){ throw new Error(d.error||'체험 횟수 소진'); }
