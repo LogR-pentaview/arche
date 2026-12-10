@@ -259,9 +259,10 @@
   }
 
   /* ----------------------------- 감독자 화면 ----------------------------- */
+  var SO = { open: 0, seen: null, timer: null };
   function staffTabs(act) {
     function t(k, lab) { return '<button class="tab' + (act === k ? ' on' : '') + '" onclick="SS.stTab(\'' + k + '\')">' + lab + '</button>'; }
-    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('qa', '질문 조회') + t('plan', '학습 스케줄러') + t('meal', '식사') + t('exp', '일일 집계') + t('ana', '학생 분석 지도') + t('brief', '리포트')
+    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변' + (SO.open ? ' <span style="background:#e03131;color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:800">' + SO.open + '</span>' : '')) + t('qa', '질문 조회') + t('plan', '학습 스케줄러') + t('meal', '식사') + t('exp', '일일 집계') + t('ana', '학생 분석 지도') + t('brief', '리포트')
       + (isAdmin() ? '<button class="btn sm pri" style="margin-left:auto" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div>';
   }
   /* ----------------------------- 학생 분석 지도 (감독자) ----------------------------- */
@@ -502,7 +503,7 @@
   }
 
   /* ----------------------------- 식사 (감독자) ----------------------------- */
-  function mealPhoto(path) { if (!path) return ''; var r = sbc().storage.from('selfstudy-meal').getPublicUrl(path); return r && r.data ? r.data.publicUrl : ''; }
+  function mealPhoto(path) { if (!path) return ''; if (/^(https?:|data:|meals\/)/.test(path)) return path; var r = sbc().storage.from('selfstudy-meal').getPublicUrl(path); return r && r.data ? r.data.publicUrl : ''; }
   var SLOT = { lunch: '점심', dinner: '저녁' };
   async function renderMeal() {
     var h = S.host, aid = window._acadId, M = S.meal = S.meal || { date: kstDay(new Date()) }, adm = isAdmin();
@@ -1154,6 +1155,40 @@
     };
   }
   if (!NW.timer) { NW.timer = setInterval(newsCheck, 20000); setTimeout(newsCheck, 4000); }
+
+  /* ----------------------------- 새 질문 알림 (감독자·관리자) ----------------------------- */
+  var BASE_TITLE = null;
+  async function staffCheck() {
+    try {
+      if (isStu() || !sbc() || !(window._acadId || window._academy) || document.hidden) return;
+      var r = await sbc().from('selfstudy_questions').select('id,title,student_id,created_at,students(name)').eq('status', 'open').order('created_at', { ascending: false }).limit(50);
+      if (r.error) return; var rows = r.data || [];
+      SO.open = rows.length;
+      if (BASE_TITLE === null) BASE_TITLE = document.title.replace(/^\(\d+\)\s*/, '');
+      document.title = (rows.length ? '(' + rows.length + ') ' : '') + BASE_TITLE;
+      var ids = rows.map(function (x) { return x.id; });
+      var first = SO.seen === null; var fresh = first ? rows : rows.filter(function (x) { return SO.seen.indexOf(x.id) < 0; });
+      SO.seen = ids;
+      var b = document.getElementById('ss-qalert');
+      if (!rows.length) { if (b) b.style.display = 'none'; }
+      else if (fresh.length || (b && b.style.display === 'none' && false)) {
+        if (!b) { b = document.createElement('div'); b.id = 'ss-qalert'; b.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;background:#e03131;color:#fff;border-radius:14px;padding:12px 16px;font-weight:700;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer;display:flex;gap:12px;align-items:center;max-width:92vw'; document.body.appendChild(b); }
+        var top = rows[0], nm = top.students && top.students.name ? top.students.name : '학생';
+        b.innerHTML = '<span>📩 ' + (first ? '답변 대기 질문 ' + rows.length + '건' : '새 질문 · ' + esc(nm) + ': ' + esc(String(top.title || '질문').slice(0, 30)) + (fresh.length > 1 ? ' 외 ' + (fresh.length - 1) + '건' : '')) + '</span><span style="background:#fff;color:#e03131;border-radius:99px;padding:4px 12px;font-size:12.5px">확인하기</span><span id="ss-qalert-x" style="opacity:.8;padding:0 4px">✕</span>';
+        b.style.display = 'flex';
+        b.onclick = function (ev) {
+          b.style.display = 'none'; if (ev.target && ev.target.id === 'ss-qalert-x') return;
+          try { if (window.goView && document.getElementById('v-selfstudy')) goView('selfstudy'); } catch (e) {}
+          S.stTab = 'ask'; S.selQ = top.id; if (S.host && document.body.contains(S.host)) render();
+        };
+        try { var ac = new (window.AudioContext || window.webkitAudioContext)(); var o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination); o.frequency.value = 880; g.gain.value = 0.05; o.start(); o.stop(ac.currentTime + 0.18); } catch (e) {}
+      }
+      var mounted = S.host && document.body.contains(S.host) && S.host.offsetParent !== null;
+      var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+      if (fresh.length && !first && mounted && !typing && (S.stTab === 'ask' || S.stTab === 'live')) render();
+    } catch (e) {}
+  }
+  if (!SO.timer) { SO.timer = setInterval(staffCheck, 20000); setTimeout(staffCheck, 5000); }
 
   /* ----------------------------- 학습 리포트 (주간·월간·종합) ----------------------------- */
   var KIND = { weekly: '주간', monthly: '월간', summary: '종합' };
