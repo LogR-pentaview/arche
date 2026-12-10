@@ -504,7 +504,7 @@
   }
 
   /* ----------------------------- 식사 (감독자) ----------------------------- */
-  function mealPhoto(path) { if (!path) return ''; if (/^(https?:|data:|meals\/)/.test(path)) return path; var r = sbc().storage.from('selfstudy-meal').getPublicUrl(path); return r && r.data ? r.data.publicUrl : ''; }
+  function mealPhoto(path) { if (!path) return ''; if (window.ARCHE_MEAL_IMG && window.ARCHE_MEAL_IMG[path]) return window.ARCHE_MEAL_IMG[path]; if (/^(https?:|data:|meals\/)/.test(path)) return path; var r = sbc().storage.from('selfstudy-meal').getPublicUrl(path); return r && r.data ? r.data.publicUrl : ''; }
   var SLOT = { lunch: '점심', dinner: '저녁' };
   async function renderMeal() {
     var h = S.host, aid = window._acadId, M = S.meal = S.meal || { date: kstDay(new Date()) }, adm = isAdmin();
