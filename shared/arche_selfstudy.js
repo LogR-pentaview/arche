@@ -408,6 +408,7 @@
     (cr.data || []).forEach(function (c) { (S.cons[c.participant_id] = S.cons[c.participant_id] || {})[c.kind] = 1; });
     S.hasParent = {}; if (ids.length) { var pa = await sbc().from('parent_accounts').select('student_id').in('student_id', ids); (pa.data || []).forEach(function (x) { S.hasParent[x.student_id] = 1; }); }
     var qr = await sbc().from('selfstudy_questions').select('*').order('created_at', { ascending: false }).limit(500); S.qs = qr.data || [];
+    var stq = await sbc().from('selfstudy_settings').select('ai_draft').eq('academy_id', window._acadId).limit(1); S.aiOn = !!(stq.data && stq.data[0] && stq.data[0].ai_draft);
     var dq = await sbc().from('selfstudy_answer_drafts').select('*').eq('status', 'draft').order('created_at'); S.drafts = dq.error ? [] : (dq.data || []);
     if (S.pendStu) { var pps = S.parts.filter(function (x) { return x.student_id === S.pendStu; })[0]; if (pps) S.selPart = pps.id; S.pendStu = null; }
     var cd = await sbc().rpc('sp_mentor_candidates'); S.cands = cd.data || [];
@@ -415,6 +416,7 @@
     var part = S.parts.filter(function (p) { return p.id === S.selPart; })[0];
     var o = '<div class="ss">' + staffTabs('ask') + '<div class="hint" style="font-weight:800;letter-spacing:1px;color:#1b64da">SELF STUDY · SUPERVISOR</div><div style="font-size:22px;font-weight:800;margin:2px 0 4px">독학 관리 — 질문·답변</div>'
       + '<div class="row rowb"><div style="color:#4e5968;font-size:13px">참여 학생의 질문에 답변하고, 과목별 질문 현황을 확인합니다.</div><div class="row"><button class="btn sm" onclick="SS.reload()">↻ 새로고침</button></div></div>';
+    if (isAdmin()) o += '<div class="card"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" ' + (S.aiOn ? 'checked ' : '') + 'onchange="SS.aiSet(this.checked)" style="width:18px;height:18px"><span><b>AI 예상답변 자동 생성</b> <span class="hint">· 학생 질문이 오면 AI가 답변 초안을 만들어 [검수 대기]에 넣어요. 선생님이 승인해야 학생에게 전달됩니다.</span></span></label><div class="hint" style="margin-top:6px">켜면 질문 내용(글·첨부 이미지)이 AI(Google Gemini)로 전달되어 처리됩니다. 학생 이름은 전달하지 않아요. 학부모 동의 안내 문구에 반영한 뒤 사용을 권장합니다.</div></div>';
     if (isAdmin()) o += purgePanel();
     o += '<div class="grid"><div>';
     if (!S.parts.length) o += '<div class="empty">참여 학생이 없습니다.' + (isAdmin() ? '<br>[+ 참여 학생 지정]으로 시작하세요.' : '') + '</div>';
@@ -457,10 +459,15 @@
 
   /* ----------------------------- 예상답변 (감독자 전용) ----------------------------- */
   function draftsOf(qid) { return (S.drafts || []).filter(function (d) { return d.question_id === qid; }); }
+  function stdHint(d) {
+    var a = d && d.standards; if (!a || !a.length) return '';
+    var m = a.some(function (x) { return x.matched; });
+    return '<div class="hint" style="margin-top:4px">📚 적용 성취기준(2022 개정)' + (m ? '' : ' · 질문과 직접 일치 항목 없음(수준 참고용)') + ': ' + a.slice(0, 6).map(function (x) { return '<span title="' + esc(x.standard || '') + '">' + esc(x.code) + '</span>'; }).join(', ') + '</div>';
+  }
   function draftPanel(sel) {
-    var L = draftsOf(sel.id), o = '<div class="dr"><div class="row rowb"><div class="h3">📝 예상답변 <span class="hint" style="font-weight:600">· 감독자에게만 보여요. [승인]해야 학생에게 전달됩니다</span></div></div>';
+    var L = draftsOf(sel.id), o = '<div class="dr"><div class="row rowb"><div class="h3">📝 예상답변 <span class="hint" style="font-weight:600">· 감독자에게만 보여요. [승인]해야 학생에게 전달됩니다</span></div><button class="btn sm" id="ss-aibtn" onclick="SS.aiDraft()">🤖 AI 초안 만들기</button></div>';
     o += L.map(function (d) {
-      return '<div style="margin-top:10px"><div class="hint">작성 ' + esc(d.author_name || '선생님') + ' · ' + fdt(d.created_at) + ' · <b style="color:#a86400">검수 대기</b></div>'
+      return '<div style="margin-top:10px"><div class="hint">' + (d.author_name === 'AI 초안' ? '<span class="chip bl">AI 초안</span> 사실·풀이를 꼭 확인한 뒤 승인해 주세요' : '작성 ' + esc(d.author_name || '선생님')) + ' · ' + fdt(d.created_at) + ' · <b style="color:#a86400">검수 대기</b></div>' + stdHint(d)
         + '<textarea id="dr-' + d.id + '" maxlength="2000" style="margin-top:4px">' + esc(d.body || '') + '</textarea>'
         + '<div class="row" style="margin-top:6px;gap:6px;justify-content:flex-end"><button class="btn sm" onclick="SS.drReject(\'' + d.id + '\')">반려</button><button class="btn sm" onclick="SS.drSave(\'' + d.id + '\')">저장</button><button class="btn sm pri" onclick="SS.drApprove(\'' + d.id + '\')">승인하고 학생에게 보내기</button></div></div>';
     }).join('');
@@ -886,6 +893,19 @@
       if (!confirm('이해했나요? [해결 완료]로 처리하면 이 질문은 닫혀요.')) return;
       var r = await sbc().rpc('ss_q_resolve', { p_q: id }); if (r.error) { fail(r); return; } toast('해결 완료로 처리했어요'); render();
     },
+    aiSet: async function (on) {
+      var r = await sbc().from('selfstudy_settings').upsert({ academy_id: window._acadId, ai_draft: !!on, updated_at: new Date().toISOString() }, { onConflict: 'academy_id' });
+      if (r.error) { fail(r); render(); return; } S.aiOn = !!on; toast(on ? 'AI 예상답변 자동 생성을 켰어요' : '자동 생성을 껐어요');
+    },
+    aiDraft: async function () {
+      if (!S.selQ) return; var b = document.getElementById('ss-aibtn'); if (b) { b.disabled = true; b.textContent = '생성 중… (최대 1분)'; }
+      try {
+        var r = await sbc().functions.invoke('ss-draft-ai', { body: { question_id: S.selQ } });
+        if (r.error || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || r.error.message);
+        if (r.data && r.data.skipped) toast('이미 초안이 있거나 생성할 수 없는 상태예요'); else toast('AI 초안을 만들었어요. 검수 후 승인해 주세요');
+      } catch (e) { alert('AI 초안을 만들지 못했습니다: ' + (e.message || e)); }
+      render();
+    },
     drNew: async function () {
       var el = document.getElementById('dr-new'), t = el && el.value.trim(); if (!t) { toast('내용을 입력해 주세요'); return; }
       var r = await sbc().rpc('ss_draft_save', { p_question: S.selQ, p_body: t }); if (r.error) { fail(r); return; } toast('예상답변을 저장했어요 (검수 대기)'); render();
@@ -896,7 +916,8 @@
     },
     drApprove: async function (id) {
       var el = document.getElementById('dr-' + id), t = el ? el.value.trim() : ''; if (!t) { toast('내용을 입력해 주세요'); return; }
-      if (!confirm('이 답변을 승인하고 학생에게 보낼까요? 승인하면 학생에게 바로 보입니다.')) return;
+      var isAI = (S.drafts || []).some(function (d) { return d.id === id && d.author_name === 'AI 초안'; });
+      if (!confirm((isAI ? 'AI가 만든 초안입니다. 내용(풀이·사실관계)을 확인하셨나요?\n' : '') + '이 답변을 승인하고 학생에게 보낼까요? 승인하면 학생에게 바로 보입니다.')) return;
       var r = await sbc().rpc('ss_draft_approve', { p_id: id, p_body: t, p_force: false }); if (r.error) { fail(r); return; }
       if (r.data && r.data.conflict) {
         if (!confirm('예상답변을 쓴 뒤 학생이 새 메시지(' + r.data.new_msgs + '건)를 보냈어요.\n대화를 확인하지 않고 그대로 보낼까요?\n(취소하면 새 메시지를 먼저 확인할 수 있어요)')) { toast('학생의 새 메시지를 먼저 확인해 주세요'); render(); return; }
