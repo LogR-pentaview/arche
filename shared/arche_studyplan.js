@@ -284,6 +284,12 @@
   function xlBtns(){ return '<button class="btn sm" onclick="SPL.tpl()">📥 엑셀 양식 받기</button><button class="btn sm" onclick="SPL.upload()">📤 엑셀로 올리기</button>'; }
 
   /* ----------------------------- 주간 보드 ----------------------------- */
+  function wgoalRow(plan,editable){
+    var g=plan.goal||'';
+    return '<div class="row" style="gap:8px;margin:8px 0 2px;align-items:center"><span class="hint" style="font-weight:700">🎯 이번 주 목표</span>'
+      +(editable?'<input type="text" maxlength="100" value="'+esc(g)+'" placeholder="예) 수학 오답노트 2회 + 영단어 매일 30개" onchange="SPL.wgoal(this.value)" style="flex:1;min-width:200px;border:1px solid #e5e8eb;border-radius:8px;padding:6px 10px;font:inherit;font-size:13px">'
+        :'<span style="font-size:13px">'+(g?esc(g):'<span class="hint">아직 정하지 않았어요</span>')+'</span>')+'</div>';
+  }
   function board(plan,items,me){
     var st=plan.status;
     var editable=(me==='stu')?(st==='draft'||st==='revising'):(st!=='confirmed');
@@ -601,7 +607,7 @@
     if(st==='draft'||st==='revising'){
       o+='<div class="row" style="gap:8px">'+(items.length?'':'<button class="btn sm" onclick="SPL.copyPrev()">지난 계획 복사</button>')+xlBtns()+'<button class="btn sm" onclick="SPL.toggleMv()">📅 시작일 변경</button><button class="btn pri" onclick="SPL.act(\'submit\')">선생님께 제출</button></div>';
     }
-    o+='</div>'+((st==='draft'||st==='revising')?mvRow(plan):'')+board(plan,items,'stu')+'</div>';
+    o+='</div>'+((st==='draft'||st==='revising')?mvRow(plan):'')+wgoalRow(plan,st==='draft'||st==='revising')+board(plan,items,'stu')+'</div>';
     o+=thread(d.msgs,'선생님께 하고 싶은 말을 적어보세요')+'</div>';
     h.innerHTML=o; afterPaint();
   }
@@ -721,7 +727,7 @@
         if(st==='revising') o+='<div class="hint" style="margin-top:6px">조율 중입니다. 계획을 고친 뒤 [학생에게 확인 요청]으로 다시 보내거나 바로 확정하세요.</div>';
         if(st==='offered') o+='<div class="hint" style="margin-top:6px">학생에게 확인을 요청한 상태예요. 학생이 [이 계획으로 시작]을 누르면 확정되고, [수정 요청]을 누르면 조율 단계로 돌아와요.</div>';
         if(st==='confirmed') o+='<div class="hint" style="margin-top:6px">완료된 학습에 응원 이모지와 짧은 코멘트를 남기면 학생 화면에 바로 표시돼요.</div>';
-        o+=board(plan,items,'men')+'</div>'+thread(detail.msgs,'학생에게 보낼 메시지');
+        o+=wgoalRow(plan,true)+board(plan,items,'men')+'</div>'+thread(detail.msgs,'학생에게 보낼 메시지');
       }
     }
     o+='</div></div></div>';
@@ -873,6 +879,11 @@
       await makeNextWeek(false);
     },
     copyPrev:async function(){ if(!S.cur||!S.cur.plan) return; await copyPrev(S.cur.plan.student_id,S.cur.plan.id,S.cur.plan.week_start); render(); },
+    wgoal:async function(v){
+      var pl=S.cur&&S.cur.plan; if(!pl) return; var g=(v||'').trim()||null;
+      var r=await sbc().from('study_plans').update({goal:g}).eq('id',pl.id); if(r.error){ fail(r); return; }
+      pl.goal=g; toast('이번 주 목표를 저장했어요');
+    },
     goal:async function(v){
       var m=S.mentees.filter(function(x){return x.student_id===S.sel;})[0]; if(!m) return;
       var r=await sbc().from('study_mentees').update({goal:(v||'').trim()||null}).eq('id',m.id); if(r.error){ fail(r); return; }

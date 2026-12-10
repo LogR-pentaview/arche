@@ -36,6 +36,21 @@
     if (window._myUid) return window._myUid;
     var u = await sbc().auth.getUser(); return u && u.data && u.data.user ? u.data.user.id : null;
   }
+  function qChip(q, staff) {
+    if (q.status === 'open') return ['답변 대기', 'no'];
+    if (q.status === 'answered') return [staff ? '이해 확인 중' : '답변 도착 · 이해 확인', 'bl'];
+    return [q.resolved_by === 'student' ? '해결 완료 (이해 확인)' : '해결 완료', 'ok'];
+  }
+  function qChipH(q, staff) { var c = qChip(q, staff); return '<span class="chip ' + c[1] + '">' + c[0] + '</span>'; }
+  function csvCell(v) { if (v == null) return ''; v = String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function downloadCSV(name, head, rows) {
+    var txt = '\ufeff' + [head].concat(rows).map(function (r) { return r.map(csvCell).join(','); }).join('\r\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function mins(sec) { return Math.round((sec || 0) / 60); }
+  function kstHM(t) { var x = new Date(new Date(t).getTime() + 9 * 3600 * 1000); return pad(x.getUTCHours()) + ':' + pad(x.getUTCMinutes()); }
+  function kstNowHMS() { var x = new Date(Date.now() + 9 * 3600 * 1000); return pad(x.getUTCHours()) + ':' + pad(x.getUTCMinutes()) + ':' + pad(x.getUTCSeconds()); }
   function purgeDate(wd) { if (!wd) return ''; var d = new Date(wd + 'T00:00:00'); d.setDate(d.getDate() + 15); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
   /* ----------------------------- 스타일 ----------------------------- */
@@ -100,6 +115,10 @@
       '.ss .cheer-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
       '.ss .an-kg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:12px}',
       '.ss .tk{display:flex;gap:10px;align-items:center;background:#f7f9fb;border-radius:10px;padding:10px 12px;margin-top:8px}.ss .tk.done{color:#8b95a1;text-decoration:line-through}.ss .tk input{width:20px;height:20px;accent-color:#0B7A6B}',
+      '.ss .mn{display:flex;gap:10px;align-items:center;border:1.5px solid #e5e8eb;background:#fff;border-radius:12px;padding:8px 10px;margin-top:8px;width:100%;text-align:left}.ss .mn.on{border-color:#0B7A6B;background:#f4fbf9}.ss .mn img{width:56px;height:56px;border-radius:10px;object-fit:cover;background:#eef0f3;flex:none}',
+      '.ss .dr{border:1.5px dashed #f1c85a;background:#fffbea;border-radius:12px;padding:12px;margin-top:10px}.ss .dr textarea{background:#fff}',
+      '.ss .fb{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.ss .fb input[type=date],.ss .fb input[type=search],.ss .fb select{width:auto;border:1px solid #e5e8eb;border-radius:8px;padding:6px 9px;font:inherit;font-size:13px;background:#fff}',
+      '.ss .sbar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#e9ecef;margin-top:6px}.ss .sbar i{display:block;height:100%}',
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -216,7 +235,7 @@
     function tb(k, on, lab) { return '<button class="tab' + (on ? ' on' : '') + '" onclick="SS.tab(\'' + k + '\')">' + lab + '</button>'; }
     o += '<div class="tabs">' + tb('study', S.tab === 'study', '홈') + tb('plan', S.tab === 'plan', '학습 계획') + tb('ask', inQ, '질문하기' + (S.qs.filter(function (q) { return q.status === 'answered'; }).length ? ' ●' : '')) + tb('rec', S.tab === 'rec', '내 기록') + '</div>';
     if (S.tab === 'plan') { h.innerHTML = o + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
-    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-ans"></div><div id="ss-cheer"></div></div>'; await studyInit(); return; }
+    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-nudge"></div><div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-meal"></div><div id="ss-ans"></div><div id="ss-cheer"></div></div>'; await studyInit(); return; }
     if (S.tab === 'rec') { h.innerHTML = o + '<div id="ss-rec"></div></div>'; await recInit(); return; }
     if (inQ) o += '<div class="row" style="margin-top:10px;gap:8px"><button class="pill' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">새 질문</button><button class="pill' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
     if (S.tab === 'ask') {
@@ -227,11 +246,13 @@
     }
     var sel = S.qs.filter(function (q) { return q.id === S.selQ; })[0];
     o += '<div class="grid" style="grid-template-columns:1fr"><div>' + (S.qs.length ? S.qs.map(function (q) {
-      return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b><span class="chip ' + (q.status === 'answered' ? 'ok' : q.status === 'closed' ? 'gr' : 'no') + '">' + (q.status === 'answered' ? '답변 도착' : q.status === 'closed' ? '종결' : '답변 대기') + '</span></div><div class="hint">' + fdt(q.created_at) + '</div></div>';
+      return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b>' + qChipH(q, false) + '</div><div class="hint">' + fdt(q.created_at) + '</div></div>';
     }).join('') : '<div class="empty">아직 질문이 없어요.</div>');
     if (sel) {
       var msgs = S.msgs; o += '<div class="card"><div class="h3">[' + esc(sel.subject) + '] ' + esc(sel.title || '') + '</div><div style="margin-top:8px;white-space:pre-wrap">' + esc(sel.body || '') + '</div>' + await attHTML(sel.attachments) + await threadHTML(msgs);
-      if (sel.status !== 'closed') o += '<div style="margin-top:10px">' + composer('ss-comp', '추가로 궁금한 점') + '<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.reply()">보내기</button></div></div>';
+      if (sel.status === 'answered') o += '<div class="alert" style="background:#f4fbf9;border-color:#bfe3dc;color:#0b5f54"><b>답변을 확인했나요?</b> 이해했다면 [해결 완료]를 눌러 주세요. 더 궁금하면 아래에 <b>추가 질문</b>을 보내면 선생님께 다시 전달돼요.<div style="margin-top:8px"><button class="btn pri sm" onclick="SS.resolve(\'' + sel.id + '\')">✅ 이해했어요 (해결 완료)</button></div></div>';
+      if (sel.status === 'closed') o += '<div class="hint" style="margin-top:10px">' + (sel.resolved_by === 'student' ? '이해 확인으로 해결 완료된 질문이에요.' : '선생님이 종결한 질문이에요.') + '</div>';
+      if (sel.status !== 'closed') o += '<div style="margin-top:10px">' + composer('ss-comp', sel.status === 'answered' ? '추가로 궁금한 점이 있으면 적어주세요 (추가 질문)' : '추가로 궁금한 점') + '<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.reply()">보내기</button></div></div>';
       o += '</div>';
     }
     o += '</div></div></div>'; h.innerHTML = o; if (sel && sel.status !== 'closed') setupComposer();
@@ -240,7 +261,7 @@
   /* ----------------------------- 감독자 화면 ----------------------------- */
   function staffTabs(act) {
     function t(k, lab) { return '<button class="tab' + (act === k ? ' on' : '') + '" onclick="SS.stTab(\'' + k + '\')">' + lab + '</button>'; }
-    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('plan', '학습 스케줄러') + t('ana', '학생 분석 지도') + t('brief', '리포트')
+    return '<div class="tabs">' + t('live', '실시간 자습 현황') + t('ask', '질문·답변') + t('qa', '질문 조회') + t('plan', '학습 스케줄러') + t('meal', '식사') + t('exp', '일일 집계') + t('ana', '학생 분석 지도') + t('brief', '리포트')
       + (isAdmin() ? '<button class="btn sm pri" style="margin-left:auto" onclick="SS.addPart()">+ 참여 학생 지정</button>' : '') + '</div>';
   }
   /* ----------------------------- 학생 분석 지도 (감독자) ----------------------------- */
@@ -374,6 +395,9 @@
     if (S.stTab !== 'live') stopLive();
     if (S.stTab === 'plan') { h.innerHTML = '<div class="ss">' + staffTabs('plan') + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
     if (S.stTab === 'brief') { await renderReports(); return; }
+    if (S.stTab === 'qa') { await renderQA(); return; }
+    if (S.stTab === 'meal') { await renderMeal(); return; }
+    if (S.stTab === 'exp') { renderExport(); return; }
     if (S.stTab === 'ana') { await renderAnalysis(); return; }
     if (S.stTab === 'live') { h.innerHTML = '<div class="ss">' + staffTabs('live') + '<div id="ss-live"></div></div>'; startLive(); return; }
     var pr = await sbc().from('selfstudy_participants').select('*, students(id,name,grade,school,withdraw_date)').order('created_at');
@@ -384,6 +408,8 @@
     (cr.data || []).forEach(function (c) { (S.cons[c.participant_id] = S.cons[c.participant_id] || {})[c.kind] = 1; });
     S.hasParent = {}; if (ids.length) { var pa = await sbc().from('parent_accounts').select('student_id').in('student_id', ids); (pa.data || []).forEach(function (x) { S.hasParent[x.student_id] = 1; }); }
     var qr = await sbc().from('selfstudy_questions').select('*').order('created_at', { ascending: false }).limit(500); S.qs = qr.data || [];
+    var dq = await sbc().from('selfstudy_answer_drafts').select('*').eq('status', 'draft').order('created_at'); S.drafts = dq.error ? [] : (dq.data || []);
+    if (S.pendStu) { var pps = S.parts.filter(function (x) { return x.student_id === S.pendStu; })[0]; if (pps) S.selPart = pps.id; S.pendStu = null; }
     var cd = await sbc().rpc('sp_mentor_candidates'); S.cands = cd.data || [];
     if (!S.selPart || !S.parts.some(function (p) { return p.id === S.selPart; })) S.selPart = S.parts[0] ? S.parts[0].id : null;
     var part = S.parts.filter(function (p) { return p.id === S.selPart; })[0];
@@ -413,18 +439,115 @@
         + SUBJ.map(function (s) { return '<button class="tab' + (S.subjFilter === s ? ' on' : '') + '" onclick="SS.filter(\'' + s + '\')">' + s + ' ' + (cnt[s] || 0) + '</button>'; }).join('') + '</div>';
       var shown = mine.filter(function (q) { return !S.subjFilter || q.subject === S.subjFilter; });
       o += shown.length ? shown.map(function (q) {
-        return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b><span class="chip ' + (q.status === 'answered' ? 'ok' : q.status === 'closed' ? 'gr' : 'no') + '">' + (q.status === 'answered' ? '답변함' : q.status === 'closed' ? '종결' : '답변 필요') + '</span></div><div class="hint">' + fdt(q.created_at) + '</div></div>';
+        return '<div class="q' + (q.id === S.selQ ? ' on' : '') + '" onclick="SS.openQ(\'' + q.id + '\')"><div class="row rowb"><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b>' + qChipH(q, true) + (draftsOf(q.id).length ? ' <span class="chip" style="background:#fff3bf;color:#a86400">예상답변 ' + draftsOf(q.id).length + '</span>' : '') + '</div><div class="hint">' + fdt(q.created_at) + '</div></div>';
       }).join('') : '<div class="hint" style="margin-top:10px">질문이 없습니다.</div>';
       o += '</div>';
       var sel = mine.filter(function (q) { return q.id === S.selQ; })[0];
       if (sel) {
-        o += '<div class="card"><div class="row rowb"><div class="h3">[' + esc(sel.subject) + '] ' + esc(sel.title || '') + '</div>' + (sel.status !== 'closed' ? '<button class="btn sm" onclick="SS.close(\'' + sel.id + '\')">질문 종결</button>' : '') + '</div>'
+        o += '<div class="card"><div class="row rowb"><div class="h3">[' + esc(sel.subject) + '] ' + esc(sel.title || '') + '</div>' + (sel.status !== 'closed' ? '<button class="btn sm" onclick="SS.close(\'' + sel.id + '\')">해결 완료 처리</button>' : '<span class="chip ok">' + (sel.resolved_by === 'student' ? '학생이 이해 확인' : '해결 완료') + '</span>') + '</div>'
           + '<div style="margin-top:8px;white-space:pre-wrap">' + esc(sel.body || '') + '</div>' + await attHTML(sel.attachments) + await threadHTML(S.msgs);
+        if (sel.status !== 'closed' && ready2) o += draftPanel(sel);
         if (sel.status !== 'closed' && ready2) o += '<div style="margin-top:10px">' + composer('ss-comp', '설명을 입력하세요') + '<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn pri" id="ss-send" onclick="SS.reply()">답변 보내기</button></div></div>';
         o += '</div>';
       }
     }
     o += '</div></div></div>'; h.innerHTML = o; if (S.qs.length && document.getElementById('ss-comp')) setupComposer();
+  }
+
+
+  /* ----------------------------- 예상답변 (감독자 전용) ----------------------------- */
+  function draftsOf(qid) { return (S.drafts || []).filter(function (d) { return d.question_id === qid; }); }
+  function draftPanel(sel) {
+    var L = draftsOf(sel.id), o = '<div class="dr"><div class="row rowb"><div class="h3">📝 예상답변 <span class="hint" style="font-weight:600">· 감독자에게만 보여요. [승인]해야 학생에게 전달됩니다</span></div></div>';
+    o += L.map(function (d) {
+      return '<div style="margin-top:10px"><div class="hint">작성 ' + esc(d.author_name || '선생님') + ' · ' + fdt(d.created_at) + ' · <b style="color:#a86400">검수 대기</b></div>'
+        + '<textarea id="dr-' + d.id + '" maxlength="2000" style="margin-top:4px">' + esc(d.body || '') + '</textarea>'
+        + '<div class="row" style="margin-top:6px;gap:6px;justify-content:flex-end"><button class="btn sm" onclick="SS.drReject(\'' + d.id + '\')">반려</button><button class="btn sm" onclick="SS.drSave(\'' + d.id + '\')">저장</button><button class="btn sm pri" onclick="SS.drApprove(\'' + d.id + '\')">승인하고 학생에게 보내기</button></div></div>';
+    }).join('');
+    o += '<div style="margin-top:10px"><textarea id="dr-new" maxlength="2000" placeholder="예상답변을 직접 작성해 두세요 (학생에게는 보이지 않아요)"></textarea><div class="row" style="margin-top:6px;justify-content:flex-end"><button class="btn sm" onclick="SS.drNew()">예상답변 저장 (검수 대기)</button></div></div></div>';
+    return o;
+  }
+
+  /* ----------------------------- 질문·답변 조회 ----------------------------- */
+  async function renderQA() {
+    var h = S.host, F = S.qaF = S.qaF || { from: '', to: '', q: '', st: '', sid: '' };
+    var pr = await sbc().from('selfstudy_participants').select('student_id, students(name,grade)'), nm = {}, plist = [];
+    (pr.data || []).forEach(function (x) { if (x.students) { nm[x.student_id] = x.students.name; plist.push({ id: x.student_id, name: x.students.name }); } });
+    var qy = sbc().from('selfstudy_questions').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (F.from) qy = qy.gte('created_at', F.from + 'T00:00:00+09:00');
+    if (F.to) qy = qy.lte('created_at', F.to + 'T23:59:59+09:00');
+    if (F.sid) qy = qy.eq('student_id', F.sid);
+    var qr = await qy, rows = qr.data || [], kw = (F.q || '').trim().toLowerCase();
+    if (kw) rows = rows.filter(function (q) { return ((q.title || '') + ' ' + (q.body || '') + ' ' + (q.subject || '') + ' ' + (nm[q.student_id] || '')).toLowerCase().indexOf(kw) >= 0; });
+    var cnt = { open: 0, answered: 0, closed: 0 }; rows.forEach(function (q) { cnt[q.status] = (cnt[q.status] || 0) + 1; });
+    var shown = F.st ? rows.filter(function (q) { return q.status === F.st; }) : rows; S.qaRows = shown.map(function (q) { q._name = nm[q.student_id] || ''; return q; });
+    function pill(k, lab) { return '<button class="pill' + (F.st === k ? ' on' : '') + '" onclick="SS.qaSet(\'st\',\'' + k + '\')">' + lab + '</button>'; }
+    var o = '<div class="ss">' + staffTabs('qa') + '<div class="card"><div class="h3">질문·답변 조회</div><div class="fb">'
+      + '<input type="date" value="' + esc(F.from) + '" onchange="SS.qaSet(\'from\',this.value)"><span>~</span><input type="date" value="' + esc(F.to) + '" onchange="SS.qaSet(\'to\',this.value)">'
+      + '<select onchange="SS.qaSet(\'sid\',this.value)"><option value="">전체 학생</option>' + plist.map(function (x) { return '<option value="' + x.id + '"' + (F.sid === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>'
+      + '<input type="search" placeholder="제목·내용·학생 검색" value="' + esc(F.q) + '" onchange="SS.qaSet(\'q\',this.value)" style="min-width:180px">'
+      + '<button class="btn sm" onclick="SS.qaCsv()">CSV 내려받기</button></div>'
+      + '<div class="row" style="margin-top:10px;gap:6px">' + pill('', '전체 ' + rows.length) + pill('open', '답변 대기 ' + cnt.open) + pill('answered', '이해 확인 중 ' + cnt.answered) + pill('closed', '해결 완료 ' + cnt.closed) + '</div></div>';
+    o += shown.length ? shown.slice(0, 300).map(function (q) {
+      return '<button class="rl" onclick="SS.qaOpen(\'' + q.id + '\',\'' + q.student_id + '\')"><span><b>[' + esc(q.subject) + '] ' + esc(q.title || '(제목 없음)') + '</b><br><span class="hint">' + esc(nm[q.student_id] || '') + ' · ' + fdt(q.created_at) + (q.answered_at ? ' · 답변 ' + fdt(q.answered_at) : '') + '</span></span>' + qChipH(q, true) + '</button>';
+    }).join('') + (shown.length > 300 ? '<div class="hint" style="margin-top:8px">상위 300건만 표시했어요. CSV에는 전체가 담깁니다.</div>' : '') : '<div class="empty">조건에 맞는 질문이 없어요.</div>';
+    h.innerHTML = o + '</div>';
+  }
+
+  /* ----------------------------- 식사 (감독자) ----------------------------- */
+  function mealPhoto(path) { if (!path) return ''; var r = sbc().storage.from('selfstudy-meal').getPublicUrl(path); return r && r.data ? r.data.publicUrl : ''; }
+  var SLOT = { lunch: '점심', dinner: '저녁' };
+  async function renderMeal() {
+    var h = S.host, aid = window._acadId, M = S.meal = S.meal || { date: kstDay(new Date()) }, adm = isAdmin();
+    var sr = await sbc().from('meal_settings').select('*').eq('academy_id', aid).limit(1), set = (sr.data && sr.data[0]) || { enabled: false, lunch_deadline: '10:30:00', dinner_deadline: '16:30:00' };
+    var mr = await sbc().from('meal_menus').select('*').eq('academy_id', aid).order('slot').order('sort').order('created_at'), menus = mr.data || [];
+    var orr = await sbc().from('meal_orders').select('*').eq('academy_id', aid).eq('order_date', M.date).eq('status', 'ordered'), orders = orr.data || [];
+    var pr = await sbc().from('selfstudy_participants').select('student_id, students(name)'), nm = {}; (pr.data || []).forEach(function (x) { if (x.students) nm[x.student_id] = x.students.name; });
+    S.mealRows = orders.map(function (x) { return [M.date, SLOT[x.slot], nm[x.student_id] || '학생', x.menu_name || '', x.qty, x.price == null ? '' : x.price * x.qty, x.note || '']; });
+    var o = '<div class="ss">' + staffTabs('meal') + '<div class="card"><div class="h3">🍱 식사 신청 현황</div><div class="fb"><input type="date" value="' + M.date + '" onchange="SS.mealDate(this.value)"><button class="btn sm" onclick="SS.mealCsv()">CSV 내려받기</button></div>';
+    ['lunch', 'dinner'].forEach(function (sl) {
+      var L = orders.filter(function (x) { return x.slot === sl; }), by = {};
+      L.forEach(function (x) { (by[x.menu_name || '(메뉴 삭제됨)'] = by[x.menu_name || '(메뉴 삭제됨)'] || []).push((nm[x.student_id] || '학생') + (x.qty > 1 ? 'x' + x.qty : '')); });
+      o += '<div style="margin-top:14px"><b>' + SLOT[sl] + '</b> <span class="hint">총 ' + L.reduce(function (a, x) { return a + x.qty; }, 0) + '개 · 마감 ' + String(sl === 'lunch' ? set.lunch_deadline : set.dinner_deadline).slice(0, 5) + '</span>'
+        + (Object.keys(by).length ? Object.keys(by).map(function (k) { return '<div class="tk" style="margin-top:6px"><span><b>' + esc(k) + '</b> ' + by[k].length + '건<br><span class="hint">' + by[k].map(esc).join(', ') + '</span></span></div>'; }).join('') : '<div class="hint" style="margin-top:6px">신청이 없어요.</div>') + '</div>';
+    });
+    o += '</div>';
+    if (adm) {
+      o += '<div class="card"><div class="h3">신청 설정</div><div class="fb"><label><input type="checkbox" id="ml-en"' + (set.enabled ? ' checked' : '') + '> 학생 식사 신청 사용</label>'
+        + '<span class="hint">점심 마감</span><input type="time" id="ml-lt" value="' + String(set.lunch_deadline).slice(0, 5) + '" style="width:auto"><span class="hint">저녁 마감</span><input type="time" id="ml-dt" value="' + String(set.dinner_deadline).slice(0, 5) + '" style="width:auto">'
+        + '<button class="btn pri sm" onclick="SS.mealSet()">저장</button></div><div class="hint" style="margin-top:6px">마감 시각(한국 시간)이 지나면 학생이 신청·취소할 수 없어요. 독학관리 동의가 완료된 학생만 신청할 수 있어요.</div></div>';
+    }
+    o += '<div class="card"><div class="h3">메뉴 관리</div>';
+    if (adm) o += '<div class="fb"><select id="ml-slot"><option value="lunch">점심</option><option value="dinner">저녁</option></select><input type="text" id="ml-name" maxlength="40" placeholder="메뉴 이름" style="width:180px"><input type="number" id="ml-price" placeholder="가격(원)" style="width:110px;border:1px solid #e5e8eb;border-radius:8px;padding:6px 9px"><input type="file" id="ml-photo" accept="image/*" style="width:190px"><button class="btn pri sm" onclick="SS.mealAdd()">메뉴 추가</button></div>';
+    o += menus.length ? menus.map(function (m) {
+      var ph = mealPhoto(m.photo_path);
+      return '<div class="mn" style="cursor:default">' + (ph ? '<img src="' + esc(ph) + '">' : '<img alt="">') + '<span style="flex:1"><b>' + esc(m.name) + '</b> <span class="chip gr">' + SLOT[m.slot] + '</span><br><span class="hint">' + (m.price == null ? '가격 미입력' : Number(m.price).toLocaleString() + '원') + ' · ' + (m.active ? '사용' : '중지') + ' · ' + (m.is_public ? '학생 공개' : '비공개') + '</span></span>'
+        + (adm ? '<button class="btn sm" onclick="SS.mealTog(\'' + m.id + '\',\'active\',' + (!m.active) + ')">' + (m.active ? '중지' : '사용') + '</button><button class="btn sm" onclick="SS.mealTog(\'' + m.id + '\',\'is_public\',' + (!m.is_public) + ')">' + (m.is_public ? '비공개' : '공개') + '</button><button class="btn sm" onclick="SS.mealDel(\'' + m.id + '\')">삭제</button>' : '') + '</div>';
+    }).join('') : '<div class="hint" style="margin-top:8px">등록된 메뉴가 없어요.</div>';
+    h.innerHTML = o + '</div></div>';
+  }
+
+  /* ----------------------------- 일일 집계 CSV ----------------------------- */
+  function kstFull(t) { return kstDay(new Date(t)) + ' ' + kstHM(t); }
+  var EXP = {
+    summary: ['일일종합', ['학생', '학년', '총 자습(분)', '순공(분)', '이탈 의심(분)', '졸음 의심(분)', '자리비움(분)', '자세 유지율(%)', '계획 완료', '계획 전체', '새 질문', '답변 대기', '점심', '저녁'],
+      function (x) { return [x.name, x.grade, mins(x.total_sec), mins(x.focus_sec), mins(x.distracted_sec), mins(x.drowsy_sec), mins(x.away_sec), x.hold_pct, x.plan_done, x.plan_total, x.q_new, x.q_open, x.lunch, x.dinner]; }],
+    subjects: ['과목별집계', ['학생', '과목', '학습(분)', '휴식(분)'], function (x) { return [x.name, x.subject, mins(x.study_sec), mins(x.rest_sec)]; }],
+    segments: ['학습구간', ['학생', '과목', '구분', '시작', '종료', '시간(분)'], function (x) { return [x.name, x.subject, x.kind === 'rest' ? '휴식' : '학습', kstFull(x.start), kstFull(x.end), mins(x.sec)]; }],
+    plans: ['학습계획', ['학생', '과목', '계획', '시작 시각', '분량(분)', '완료'], function (x) { return [x.name, x.subject, x.title, x.start_time, x.minutes, x.done ? '완료' : '미완료']; }],
+    questions: ['질문현황', ['학생', '과목', '제목', '상태', '질문 시각', '답변 시각'], function (x) { return [x.name, x.subject, x.title, qChip({ status: x.status, resolved_by: x.resolved_by }, true)[0], kstFull(x.created_at), x.answered_at ? kstFull(x.answered_at) : '']; }]
+  };
+  function renderExport() {
+    var h = S.host, E = S.exp = S.exp || { date: kstDay(new Date()), until: 22, data: null };
+    var o = '<div class="ss">' + staffTabs('exp') + '<div class="card"><div class="h3">일일 집계 내려받기</div><div class="fb"><input type="date" value="' + E.date + '" onchange="SS.expSet(\'date\',this.value)">'
+      + '<select onchange="SS.expSet(\'until\',this.value)"><option value="22"' + (E.until == 22 ? ' selected' : '') + '>22시까지 집계</option><option value="24"' + (E.until == 24 ? ' selected' : '') + '>하루 전체(24시)</option></select><button class="btn pri sm" onclick="SS.expLoad()">집계 불러오기</button></div>'
+      + '<div class="hint" style="margin-top:6px">한국 시간 기준이며, 내가 볼 수 있는 학생만 포함돼요. 엑셀에서 바로 열 수 있는 CSV(한글 지원)로 저장됩니다.</div></div>';
+    if (E.data) {
+      o += '<div class="card"><div class="h3">' + esc(E.data.date) + ' (' + E.data.until + '시까지)</div>' + Object.keys(EXP).map(function (k) {
+        var n = (E.data[k] || []).length; return '<div class="row rowb" style="margin-top:8px"><span><b>' + EXP[k][0] + '</b> <span class="hint">' + n + '행</span></span><button class="btn sm"' + (n ? '' : ' disabled') + ' onclick="SS.expCsv(\'' + k + '\')">CSV</button></div>';
+      }).join('') + '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn pri sm" onclick="SS.expAll()">5종 모두 내려받기</button></div><div class="hint" style="margin-top:6px">여러 파일 다운로드 허용 팝업이 뜨면 [허용]을 눌러 주세요.</div></div>';
+    }
+    h.innerHTML = o + '</div>';
   }
 
   /* ----------------------------- 파기 관리 (원장·매니저) ----------------------------- */
@@ -470,7 +593,7 @@
   }
 
   /* ----------------------------- 자습 세션 (학생) ----------------------------- */
-  var ST = { sid: null, state: 'focus', t0: 0, tick: null, beat: null, hidden: false, manualAway: false, cam: null, camOn: false, camState: 'focus', camMsg: '' };
+  var ST = { sid: null, state: 'focus', t0: 0, tick: null, beat: null, hidden: false, manualAway: false, cam: null, camOn: false, camState: 'focus', camMsg: '', cur: null, subjToday: {}, prevSubj: null };
   function camStop() { if (ST.cam) { try { ST.cam.stop(); } catch (e) {} } ST.cam = null; ST.camOn = false; ST.camState = 'focus'; ST.camMsg = ''; }
   function studyStopTimers() { if (ST.tick) clearInterval(ST.tick); if (ST.beat) clearInterval(ST.beat); ST.tick = ST.beat = null; document.removeEventListener('visibilitychange', onVis); }
   function curState() { return ST.manualAway ? 'away' : (ST.hidden ? 'distracted' : (ST.camOn ? ST.camState : 'focus')); }
@@ -490,9 +613,9 @@
     box.innerHTML = '<div class="card" style="text-align:center"><div class="hint">자습 시간</div><div id="ss-clock" style="font-size:40px;font-weight:800;letter-spacing:1px;margin:4px 0">' + fmtClock((Date.now() - ST.t0) / 1000) + '</div>'
       + '<span class="chip ' + info[1] + '">' + info[0] + '</span><div id="ss-sterr" class="hint" style="color:#f04452;min-height:16px;margin-top:6px"></div>'
       + '<div class="row" style="justify-content:center;margin-top:10px;gap:10px"><button class="btn" onclick="SS.studyAway()">' + (ST.manualAway ? '▶ 공부 계속' : '☕ 휴식·자리 비움') + '</button><button class="btn pri" onclick="SS.studyEnd()">자습 종료</button></div>'
-      + '<div style="margin-top:14px;border-top:1px solid #eef1f4;padding-top:12px"><button class="btn sm" onclick="SS.camToggle()">' + (ST.camOn ? '📷 카메라 자동 판정 끄기' : '📷 카메라 자동 판정 켜기') + '</button>'
+      + subjHTML() + '<div style="margin-top:14px;border-top:1px solid #eef1f4;padding-top:12px"><button class="btn sm" onclick="SS.camToggle()">' + (ST.camOn ? '📷 카메라 자동 판정 끄기' : '📷 카메라 자동 판정 켜기') + '</button>'
       + '<div class="hint" style="margin-top:6px;line-height:1.6">' + (ST.camOn ? '내 기기 안에서만 분석하고 <b>영상은 저장·전송되지 않아요.</b> 판정 결과(학습 중·졸음 의심 등)만 선생님께 공유돼요.' + (ST.camMsg ? '<br>' + esc(ST.camMsg) : '') : '켜면 졸음·자리 비움을 자동으로 기록해요. (선택 · 영상은 저장되지 않아요)') + '</div>'
-      + '<video id="ss-cam" playsinline muted style="' + (ST.camOn ? '' : 'display:none;') + 'width:120px;border-radius:10px;margin-top:8px;transform:scaleX(-1)"></video></div></div>';
+      + '<video id="ss-cam" playsinline muted aria-hidden="true" style="position:absolute;width:2px;height:2px;opacity:0;pointer-events:none;left:-9999px;top:0"></video></div></div>';
     var cv = document.getElementById('ss-cam'); if (cv && ST.cam && ST.cam.stream) { cv.srcObject = ST.cam.stream; cv.muted = true; var pp = cv.play(); if (pp && pp.catch) pp.catch(function () {}); }
   }
   function paintStudyKeepCam() {
@@ -539,8 +662,9 @@
     var r = await sbc().from('selfstudy_sessions').select('*').is('ended_at', null).order('started_at', { ascending: false }).limit(1); var cur = r.data && r.data[0];
     if (cur && Date.now() - new Date(cur.last_beat_at).getTime() <= 120000) { ST.sid = cur.id; ST.t0 = new Date(cur.started_at).getTime(); ST.manualAway = cur.cur_state === 'away'; ST.hidden = document.hidden; ST.state = curState(); }
     else { ST.sid = null; camStop(); }
+    await loadSubj();
     paintStudy();
-    paintKpi(); paintTasks(); paintAns(); paintCheer();
+    paintKpi(); paintTasks(); paintAns(); paintCheer(); paintNudge(); paintMeal();
     if (ST.sid) startTimers();
   }
   /* ----- 내 기록 (최근 7일) ----- */
@@ -555,18 +679,85 @@
     var cnt = {}; (sq.data || []).forEach(function (q) { cnt[q.subject] = (cnt[q.subject] || 0) + 1; });
     var rr = await sbc().from('selfstudy_reports').select('*').order('period_end', { ascending: false }).limit(30); S.repCache = {};
     var rlist = rr.data || []; rlist.forEach(function (x) { S.repCache[x.id] = x; });
+    var sgq = await sbc().from('selfstudy_subject_logs').select('subject,kind,t_start,t_end').gte('t_start', since), sbm = {}, restS = 0;
+    (sgq.data || []).forEach(function (l) { var sec = Math.max(0, ((l.t_end ? new Date(l.t_end) : new Date()) - new Date(l.t_start)) / 1000); if (l.kind === 'rest') restS += sec; else sbm[l.subject] = (sbm[l.subject] || 0) + sec; });
+    var subjCard = '<div class="card"><div class="h3">과목별 학습 시간 <span class="hint" style="font-weight:600">· 최근 7일</span></div><div class="row" style="margin-top:8px;gap:8px">' + (Object.keys(sbm).length ? Object.keys(sbm).sort(function (a, b) { return sbm[b] - sbm[a]; }).map(function (k) { return '<span class="chip ok">' + esc(k) + ' ' + fmtDur(sbm[k]) + '</span>'; }).join('') + (restS ? '<span class="chip gr">휴식 ' + fmtDur(restS) + '</span>' : '') : '<span class="hint">자습 중 과목을 고르면 여기에 쌓여요.</span>') + '</div></div>';
     box.innerHTML = '<div class="card"><div class="h3">📄 학습 리포트</div>' + (rlist.length ? rlist.map(function (x) { return reportRow(x); }).join('') : '<div class="hint" style="margin-top:8px">선생님이 발송한 리포트가 여기에 모여요.</div>') + '</div>'
       + '<div class="card"><div class="h3">최근 7일 자습 기록</div>' + days.map(function (d, i) {
       var sm = sums[i]; return '<div style="margin-top:10px"><div class="row rowb"><b style="font-size:13px">' + d.slice(5).replace('-', '/') + (i === 0 ? ' (오늘)' : '') + '</b><span class="hint">순공 ' + fmtDur(sm.focus) + ' · 전체 ' + fmtDur(sm.total) + (sm.total ? ' · 유지율 ' + holdPct(sm) + '%' : '') + '</span></div>'
         + '<div style="height:9px;background:#edf0f4;border-radius:99px;overflow:hidden;margin-top:4px;display:flex"><span style="width:' + (sm.focus * 100 / mx) + '%;background:#0B7A6B"></span><span style="width:' + ((sm.total - sm.focus) * 100 / mx) + '%;background:#cfd6de"></span></div></div>';
     }).join('') + LEGEND.replace(/<span><i style="background:#e6a700"><\/i>이탈 의심<\/span><span><i style="background:#e0561f"><\/i>졸음 의심<\/span>/, '') .replace('자리 비움·휴식', '그 외(이탈·졸음·휴식)') + '</div>'
-      + '<div class="card"><div class="h3">과목별 질문</div><div class="row" style="margin-top:8px;gap:8px">' + (Object.keys(cnt).length ? Object.keys(cnt).map(function (k) { return '<span class="chip gr">' + esc(k) + ' ' + cnt[k] + '건</span>'; }).join('') : '<span class="hint">아직 질문이 없어요.</span>') + '</div></div>';
+      + subjCard + '<div class="card"><div class="h3">과목별 질문</div><div class="row" style="margin-top:8px;gap:8px">' + (Object.keys(cnt).length ? Object.keys(cnt).map(function (k) { return '<span class="chip gr">' + esc(k) + ' ' + cnt[k] + '건</span>'; }).join('') : '<span class="hint">아직 질문이 없어요.</span>') + '</div></div>';
+  }
+
+
+  /* ----------------------------- 과목별 타이머 (학생) ----------------------------- */
+  function subjSec(sub) { var v = ST.subjToday[sub] || 0; if (ST.cur && ST.cur.kind === 'study' && ST.cur.subject === sub) v += (Date.now() - ST.cur.since) / 1000; return v; }
+  function subjClk() {
+    if (!ST.cur) return '';
+    if (ST.cur.kind === 'rest') return '☕ 휴식 중 ' + fmtClock((Date.now() - ST.cur.since) / 1000);
+    return '📖 ' + esc(ST.cur.subject) + ' · 오늘 누적 ' + fmtClock(subjSec(ST.cur.subject));
+  }
+  function subjHTML() {
+    var chips = SUBJ.filter(function (x) { return subjSec(x) >= 60; }).map(function (x) { return '<span class="chip gr">' + x + ' ' + fmtDur(subjSec(x)) + '</span>'; }).join('');
+    return '<div style="margin-top:14px;border-top:1px solid #eef1f4;padding-top:12px"><div class="hint">지금 공부하는 과목을 고르면 과목별 학습 시간이 기록돼요 (선택)</div><div class="row" style="justify-content:center;margin-top:8px;gap:6px">'
+      + SUBJ.map(function (x) { return '<button class="pill' + (ST.cur && ST.cur.kind === 'study' && ST.cur.subject === x ? ' on' : '') + '" onclick="SS.subjPick(\'' + x + '\')">' + x + '</button>'; }).join('')
+      + '</div><div id="ss-subclk" class="hint" style="margin-top:6px">' + subjClk() + '</div>' + (chips ? '<div class="row" style="justify-content:center;margin-top:6px;gap:6px">' + chips + '</div>' : '') + '</div>';
+  }
+  async function subjSwitch(subject, kind) {
+    var now = Date.now();
+    if (ST.cur) { var k = ST.cur.kind === 'rest' ? '__rest' : ST.cur.subject; ST.subjToday[k] = (ST.subjToday[k] || 0) + (now - ST.cur.since) / 1000; }
+    ST.cur = subject ? { subject: subject, kind: kind || 'study', since: now } : null; paintStudy();
+    if (!ST.sid) return;
+    var r = await sbc().rpc('ss_subject_switch', { p_session: ST.sid, p_subject: subject, p_kind: kind || 'study' }); if (r.error) console.warn('[selfstudy] subject', r.error.message);
+  }
+  async function loadSubj() {
+    ST.subjToday = {}; ST.cur = null;
+    var r = await sbc().from('selfstudy_subject_logs').select('subject,kind,t_start,t_end').gte('t_start', dayStartISO()).order('t_start');
+    (r.data || []).forEach(function (l) {
+      var st = new Date(l.t_start).getTime();
+      if (!l.t_end) { if (ST.sid) ST.cur = { subject: l.subject, kind: l.kind, since: st }; return; }
+      var sec = (new Date(l.t_end).getTime() - st) / 1000, k = l.kind === 'rest' ? '__rest' : l.subject; ST.subjToday[k] = (ST.subjToday[k] || 0) + sec;
+    });
+  }
+  async function checkEnded() {
+    if (!ST.sid) return false;
+    var r = await sbc().from('selfstudy_sessions').select('ended_at').eq('id', ST.sid).limit(1), x = r.data && r.data[0];
+    if (x && x.ended_at) { studyStopTimers(); camStop(); ST.sid = null; ST.cur = null; toast('선생님이 자습을 종료했어요'); render(); return true; }
+    return false;
+  }
+  async function tickBeat() { if (await checkEnded()) return; sendBeat(); }
+  async function paintNudge() {
+    var box = document.getElementById('ss-nudge'); if (!box || !window._activeStudent) return;
+    var r = await sbc().from('selfstudy_nudges').select('*').eq('student_id', window._activeStudent.id).is('acked_at', null).gte('created_at', new Date(Date.now() - 86400000).toISOString()).order('created_at', { ascending: false }).limit(5);
+    var rows = r.data || []; if (!rows.length) { box.innerHTML = ''; return; }
+    box.innerHTML = rows.map(function (n) {
+      var lab = n.kind === 'check' ? '📍 자리 확인 요청' : n.kind === 'ended' ? '⏹ 자습 종료 안내' : '💪 선생님의 응원';
+      return '<div class="card" style="border-color:#f1c85a;background:#fffbea"><div class="row rowb"><div><b>' + lab + '</b> <span class="hint">' + hm(n.created_at) + (n.sender_name ? ' · ' + esc(n.sender_name) : '') + '</span><div style="margin-top:4px;font-size:13.5px">' + esc(n.body || '') + '</div></div><button class="btn pri sm" onclick="SS.nudgeAck(\'' + n.id + '\')">확인했어요</button></div></div>';
+    }).join('');
+  }
+  async function paintMeal() {
+    var box = document.getElementById('ss-meal'); if (!box || !window._activeStudent) return;
+    var sr = await sbc().from('meal_settings').select('*').limit(1), set = sr.data && sr.data[0];
+    if (sr.error || !set || !set.enabled) { box.innerHTML = ''; return; }
+    var mr = await sbc().from('meal_menus').select('*').order('sort').order('created_at'), menus = (mr.data || []).filter(function (m) { return m.active && m.is_public; });
+    var orr = await sbc().from('meal_orders').select('*').eq('student_id', window._activeStudent.id).eq('order_date', kstDay(new Date())).eq('status', 'ordered'), ord = {}; (orr.data || []).forEach(function (x) { ord[x.slot] = x; });
+    var now = kstNowHMS(), o = '<div class="card"><div class="h3">🍱 오늘의 식사 신청</div>';
+    ['lunch', 'dinner'].forEach(function (sl) {
+      var dl = String(sl === 'lunch' ? set.lunch_deadline : set.dinner_deadline), open = now < dl, L = menus.filter(function (m) { return m.slot === sl; }), cur = ord[sl];
+      o += '<div style="margin-top:12px"><div class="row rowb"><b>' + SLOT[sl] + '</b><span class="chip ' + (open ? 'ok' : 'gr') + '">' + (open ? '신청 가능 · ' + dl.slice(0, 5) + '까지' : '마감 ' + dl.slice(0, 5)) + '</span></div>';
+      if (cur) o += '<div class="alert" style="margin-top:6px">신청 완료: <b>' + esc(cur.menu_name || '') + '</b>' + (open ? ' <button class="btn sm" onclick="SS.mealCancel(\'' + sl + '\')" style="margin-left:6px">취소</button>' : '') + '</div>';
+      if (!L.length) { o += cur ? '' : '<div class="hint" style="margin-top:6px">등록된 메뉴가 없어요.</div>'; }
+      else if (open) o += L.map(function (m) { var ph = mealPhoto(m.photo_path); return '<button class="mn' + (cur && cur.menu_id === m.id ? ' on' : '') + '" onclick="SS.mealOrder(\'' + sl + '\',\'' + m.id + '\')">' + (ph ? '<img src="' + esc(ph) + '">' : '') + '<span style="flex:1"><b>' + esc(m.name) + '</b><br><span class="hint">' + (m.price == null ? '' : Number(m.price).toLocaleString() + '원') + '</span></span><span class="chip bl">' + (cur && cur.menu_id === m.id ? '선택됨' : cur ? '바꾸기' : '신청') + '</span></button>'; }).join('');
+      o += '</div>';
+    });
+    box.innerHTML = o + '</div>';
   }
 
   function startTimers() {
     studyStopTimers(); document.addEventListener('visibilitychange', onVis);
-    ST.tick = setInterval(function () { var c = document.getElementById('ss-clock'); if (c) c.textContent = fmtClock((Date.now() - ST.t0) / 1000); }, 1000);
-    ST.beat = setInterval(sendBeat, 30000);
+    ST.tick = setInterval(function () { var c = document.getElementById('ss-clock'); if (c) c.textContent = fmtClock((Date.now() - ST.t0) / 1000); var sc = document.getElementById('ss-subclk'); if (sc) sc.innerHTML = subjClk(); }, 1000);
+    ST.beat = setInterval(tickBeat, 30000);
   }
 
   /* ----------------------------- 실시간 현황 (감독자) ----------------------------- */
@@ -584,6 +775,13 @@
       var qr = await sbc().from('selfstudy_questions').select('id,student_id,subject,created_at').eq('status', 'open').order('created_at'); qopen = qr.data || [];
     }
     var nm = {}; rows.forEach(function (x) { nm[x.student_id] = x.name; });
+    var subL = {}, ngL = {};
+    if (ids.length) {
+      var sj = await sbc().from('selfstudy_subject_logs').select('student_id,subject,kind,t_start,t_end').in('student_id', ids).gte('t_start', dayStartISO()).order('t_start');
+      (sj.data || []).forEach(function (l) { (subL[l.student_id] = subL[l.student_id] || []).push(l); });
+      var ng0 = await sbc().from('selfstudy_nudges').select('student_id,kind,body,created_at,acked_at').in('student_id', ids).gte('created_at', dayStartISO()).order('created_at', { ascending: false });
+      (ng0.data || []).forEach(function (n) { (ngL[n.student_id] = ngL[n.student_id] || []).push(n); });
+    }
     var on = rows.filter(function (x) { return x.online; }), rest = on.filter(function (x) { return x.cur_state === 'away'; }).length;
     var avgs = rows.map(function (x) { var t = x.focus_sec_today + x.distracted_sec_today + x.drowsy_sec_today + x.away_sec_today; return t ? x.focus_sec_today * 100 / t : null; }).filter(function (v) { return v != null; });
     var avg = avgs.length ? Math.round(avgs.reduce(function (a, b) { return a + b; }, 0) / avgs.length) : null;
@@ -607,10 +805,15 @@
     var sel = rows.filter(function (x) { return x.student_id === LV.sel; })[0];
     if (sel) {
       var sst = sel.online ? (STATE[sel.cur_state] || STATE.focus) : ['자습 안 함', 'gr'], rs = Math.round(runSec(sel) / 60);
+      var sl0 = subL[sel.student_id] || [], tot2 = {}, openL = null; sl0.forEach(function (l) { var e0 = l.t_end ? new Date(l.t_end).getTime() : Date.now(); if (!l.t_end && sel.online) openL = l; if (l.kind === 'study') tot2[l.subject] = (tot2[l.subject] || 0) + (e0 - new Date(l.t_start).getTime()) / 1000; });
+      var selExtra = '';
+      if (openL) selExtra += '<div style="margin-top:8px;font-size:13px">지금 과목: <b>' + (openL.kind === 'rest' ? '휴식' : esc(openL.subject)) + '</b> <span class="hint">(' + Math.round((Date.now() - new Date(openL.t_start).getTime()) / 60000) + '분째)</span></div>';
+      var tk0 = Object.keys(tot2); if (tk0.length) selExtra += '<div class="row" style="margin-top:6px;gap:6px">' + tk0.map(function (k) { return '<span class="chip gr">' + esc(k) + ' ' + fmtDur(tot2[k]) + '</span>'; }).join('') + '</div>';
+      var ng1 = (ngL[sel.student_id] || []).slice(0, 3); if (ng1.length) selExtra += '<div style="margin-top:8px;font-size:12px">' + ng1.map(function (n) { return '<div>' + (n.kind === 'check' ? '자리 확인 요청' : n.kind === 'ended' ? '타이머 종료' : '격려') + ' · ' + hm(n.created_at) + (n.kind === 'ended' ? '' : ' — ' + (n.acked_at ? '<b style="color:#12a150">확인했어요 ' + hm(n.acked_at) + '</b>' : '<span style="color:#e8590c">아직 확인 전</span>')) + '</div>'; }).join('') + '</div>';
       o += '<div class="card" style="margin-top:0"><div class="row rowb"><div class="h3">' + esc(sel.name) + ' <span class="hint">' + esc(sel.grade || '') + '</span></div><span class="chip ' + sst[1] + '">' + sst[0] + '</span></div>'
         + '<div style="margin-top:6px;font-size:13px;color:#4e5968">' + (!sel.online ? '지금은 자습 중이 아닙니다.' : sel.cur_state === 'focus' ? '학습 자세를 유지하고 있습니다.' : sel.cur_state === 'away' ? '자리 비움·휴식 상태입니다.' : (sel.cur_state === 'drowsy' ? '졸음이 의심됩니다' : '이탈이 의심됩니다') + (rs ? ' (' + rs + '분째)' : '') + '. 자리 확인이 필요할 수 있어요.') + '</div>'
         + '<div class="kg" style="grid-template-columns:repeat(3,1fr)"><div class="kp"><span>순공</span><b style="font-size:15px">' + fmtDur(sel.focus_sec_today) + '</b></div><div class="kp"><span>이탈·졸음 의심</span><b style="font-size:15px">' + fmtDur(sel.distracted_sec_today + sel.drowsy_sec_today) + '</b></div><div class="kp"><span>자리 비움</span><b style="font-size:15px">' + fmtDur(sel.away_sec_today) + '</b></div></div>'
-        + '<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'cheer\')">격려 메시지 보내기</button><button class="btn" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'check\')">자리 확인 요청</button></div></div>';
+        + selExtra + '<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'cheer\')">격려 메시지 보내기</button><button class="btn" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'check\')">자리 확인 요청</button>' + (sel.online ? '<button class="btn" onclick="SS.liveEnd(\'' + sel.student_id + '\')">⏹ 자습 타이머 종료</button>' : '') + '</div></div>';
     }
     var al = [];
     warn.forEach(function (x) { al.push({ t: new Date(), c: '#e0561f', m: esc(x.name) + ' — ' + (x.cur_state === 'drowsy' ? '졸음 의심 ' : '이탈 ') + Math.round(runSec(x) / 60) + '분째' }); });
@@ -657,6 +860,7 @@
     },
     rpRefresh: async function () { var r = await sbc().rpc('ss_report_refresh', { p_id: S.rp.open }); if (r.error) { fail(r); return; } toast('수치를 새로 계산했어요'); render(); },
     rpDraft: function () { var cur = S.repCache[S.rp.open], el = document.getElementById('rp-cm'); if (!cur || !el) return; if (el.value.trim() && !confirm('작성 중인 의견을 초안 문구로 바꿀까요?')) return; el.value = draftComment(cur, S.rp.name || '학생'); },
+    rpCsv: function () { var cur = S.repCache[S.rp.open]; if (cur) reportCsv(cur, S.rp.name, S.rpx); },
     rpPrint: function () { var cur = S.repCache[S.rp.open]; var b = S.host.querySelector('.rp'); if (b) printHTML(b.outerHTML); },
     rpSave: async function (status) {
       var el = document.getElementById('rp-cm'), c = el ? el.value : '';
@@ -669,16 +873,85 @@
     liveRefresh: function () { paintLive(); },
     liveSel: function (sid) { LV.sel = sid; paintLive(); },
     liveMsg: async function (sid, kind) {
-      var body = kind === 'check' ? '자리 확인이 필요해요. 학습 자세로 돌아와 주세요.' : prompt('학생에게 보낼 격려 메시지를 입력하세요'); if (!body) return;
-      var r = await sbc().from('app_notifications').insert({ academy_id: window._acadId || null, student_id: sid, recipient: 'stu', kind: 'selfstudy', title: kind === 'check' ? '자습 감독: 자리 확인 요청' : '자습 감독: 응원 메시지', body: body, view: 'selfstudy' });
-      if (r.error) { fail(r, '메시지를 보내지 못했습니다.'); return; } toast('보냈어요');
+      var body = null; if (kind === 'cheer') { body = prompt('학생에게 보낼 격려 메시지를 입력하세요'); if (!body) return; }
+      var r = await sbc().rpc('ss_nudge_send', { p_student: sid, p_kind: kind, p_body: body });
+      if (r.error) { fail(r, '메시지를 보내지 못했습니다.'); return; } toast('보냈어요'); paintLive();
     },
+    liveEnd: async function (sid) {
+      if (!confirm('진행 중인 자습 타이머를 종료할까요? 학생 화면에도 종료 안내가 표시됩니다.')) return;
+      var r = await sbc().rpc('ss_force_end', { p_student: sid }); if (r.error) { fail(r); return; }
+      toast(r.data ? '자습을 종료했어요' : '진행 중인 자습이 없어요'); paintLive();
+    },
+    resolve: async function (id) {
+      if (!confirm('이해했나요? [해결 완료]로 처리하면 이 질문은 닫혀요.')) return;
+      var r = await sbc().rpc('ss_q_resolve', { p_q: id }); if (r.error) { fail(r); return; } toast('해결 완료로 처리했어요'); render();
+    },
+    drNew: async function () {
+      var el = document.getElementById('dr-new'), t = el && el.value.trim(); if (!t) { toast('내용을 입력해 주세요'); return; }
+      var r = await sbc().rpc('ss_draft_save', { p_question: S.selQ, p_body: t }); if (r.error) { fail(r); return; } toast('예상답변을 저장했어요 (검수 대기)'); render();
+    },
+    drSave: async function (id) {
+      var el = document.getElementById('dr-' + id), t = el && el.value.trim(); if (!t) { toast('내용을 입력해 주세요'); return; }
+      var r = await sbc().rpc('ss_draft_save', { p_question: S.selQ, p_body: t, p_id: id }); if (r.error) { fail(r); return; } toast('저장했어요');
+    },
+    drApprove: async function (id) {
+      var el = document.getElementById('dr-' + id), t = el ? el.value.trim() : ''; if (!t) { toast('내용을 입력해 주세요'); return; }
+      if (!confirm('이 답변을 승인하고 학생에게 보낼까요? 승인하면 학생에게 바로 보입니다.')) return;
+      var r = await sbc().rpc('ss_draft_approve', { p_id: id, p_body: t, p_force: false }); if (r.error) { fail(r); return; }
+      if (r.data && r.data.conflict) {
+        if (!confirm('예상답변을 쓴 뒤 학생이 새 메시지(' + r.data.new_msgs + '건)를 보냈어요.\n대화를 확인하지 않고 그대로 보낼까요?\n(취소하면 새 메시지를 먼저 확인할 수 있어요)')) { toast('학생의 새 메시지를 먼저 확인해 주세요'); render(); return; }
+        r = await sbc().rpc('ss_draft_approve', { p_id: id, p_body: t, p_force: true }); if (r.error) { fail(r); return; }
+      }
+      toast('승인하고 학생에게 보냈어요'); render();
+    },
+    drReject: async function (id) {
+      var note = prompt('반려 사유를 적어 주세요 (선택)'); if (note === null) return;
+      var r = await sbc().rpc('ss_draft_reject', { p_id: id, p_note: note }); if (r.error) { fail(r); return; } toast('반려했어요'); render();
+    },
+    qaSet: function (k, v) { S.qaF = S.qaF || {}; S.qaF[k] = v; render(); },
+    qaOpen: function (qid, sid) { S.stTab = 'ask'; S.selQ = qid; S.pendStu = sid; S.subjFilter = ''; resetComposer(); render(); },
+    qaCsv: function () {
+      var rows = (S.qaRows || []).map(function (q) { return [kstFull(q.created_at), q._name, q.subject, q.title || '', qChip(q, true)[0], q.answered_at ? kstFull(q.answered_at) : '']; });
+      downloadCSV('질문조회_' + kstDay(new Date()) + '.csv', ['질문 시각', '학생', '과목', '제목', '상태', '답변 시각'], rows);
+    },
+    mealDate: function (v) { S.meal.date = v || kstDay(new Date()); render(); },
+    mealCsv: function () { downloadCSV('식사주문_' + S.meal.date + '.csv', ['날짜', '구분', '학생', '메뉴', '수량', '금액', '메모'], S.mealRows || []); },
+    mealSet: async function () {
+      var v = function (id) { return document.getElementById(id); };
+      var r = await sbc().from('meal_settings').upsert({ academy_id: window._acadId, enabled: !!v('ml-en').checked, lunch_deadline: v('ml-lt').value || '10:30', dinner_deadline: v('ml-dt').value || '16:30', updated_at: new Date().toISOString() }, { onConflict: 'academy_id' });
+      if (r.error) { fail(r); return; } toast('저장했어요'); render();
+    },
+    mealAdd: async function () {
+      var v = function (id) { return document.getElementById(id); }, name = (v('ml-name').value || '').trim(); if (!name) { toast('메뉴 이름을 입력해 주세요'); return; }
+      var path = null, f = v('ml-photo').files && v('ml-photo').files[0];
+      try {
+        if (f) { var b = await shrinkImage(f); path = window._acadId + '/' + uuid() + '.jpg'; var up = await sbc().storage.from('selfstudy-meal').upload(path, b, { contentType: 'image/jpeg', upsert: false }); if (up.error) throw up.error; }
+        var pr = v('ml-price').value; var r = await sbc().from('meal_menus').insert({ academy_id: window._acadId, slot: v('ml-slot').value, name: name, price: pr === '' ? null : Math.max(0, parseInt(pr, 10) || 0), photo_path: path });
+        if (r.error) throw r.error; toast('메뉴를 추가했어요'); render();
+      } catch (e) { alert('메뉴를 추가하지 못했습니다: ' + (e.message || e)); }
+    },
+    mealTog: async function (id, col, val) { var u = {}; u[col] = val; var r = await sbc().from('meal_menus').update(u).eq('id', id); if (r.error) { fail(r); return; } render(); },
+    mealDel: async function (id) { if (!confirm('이 메뉴를 삭제할까요? 이미 신청된 주문 기록은 메뉴 이름으로 남아요.')) return; var r = await sbc().from('meal_menus').delete().eq('id', id); if (r.error) { fail(r); return; } render(); },
+    expSet: function (k, v) { S.exp = S.exp || {}; S.exp[k] = k === 'until' ? parseInt(v, 10) : v; S.exp.data = null; render(); },
+    expLoad: async function () {
+      var E = S.exp, r = await sbc().rpc('ss_daily_export', { p_date: E.date, p_until: E.until }); if (r.error) { fail(r); return; } E.data = r.data; render();
+    },
+    expCsv: function (k) { var E = S.exp; if (!E || !E.data) return; var c = EXP[k]; downloadCSV(c[0] + '_' + E.date + '.csv', c[1], (E.data[k] || []).map(c[2])); },
+    expAll: function () { var ks = Object.keys(EXP), i = 0; (function nx() { if (i >= ks.length) return; var k = ks[i++]; if ((S.exp.data[k] || []).length) SS.expCsv(k); setTimeout(nx, 500); })(); },
+    subjPick: function (sub) {
+      if (!ST.sid) return; if (ST.cur && ST.cur.kind === 'study' && ST.cur.subject === sub) return;
+      if (ST.manualAway) { ST.manualAway = false; ST.prevSubj = null; ST.state = curState(); }
+      subjSwitch(sub, 'study').then(sendBeat);
+    },
+    nudgeAck: async function (id) { var r = await sbc().rpc('ss_nudge_ack', { p_id: id }); if (r.error) { fail(r); return; } toast('확인했어요'); paintNudge(); },
+    mealOrder: async function (slot, id) { var r = await sbc().rpc('meal_order', { p_slot: slot, p_menu: id, p_qty: 1, p_note: null }); if (r.error) { fail(r); paintMeal(); return; } toast('신청했어요'); paintMeal(); },
+    mealCancel: async function (slot) { if (!confirm('신청을 취소할까요?')) return; var r = await sbc().rpc('meal_cancel', { p_slot: slot }); if (r.error) { fail(r); paintMeal(); return; } toast('취소했어요'); paintMeal(); },
     taskToggle: async function (id, v) { var r = await sbc().from('study_items').update({ done: !!v }).eq('id', id); if (r.error) { fail(r); } paintTasks(); },
     openAns: function (qid) { S.tab = 'list'; S.selQ = qid; resetComposer(); render(); },
     stTab: function (t) { S.stTab = t; render(); },
     studyStart: async function () {
       var r = await sbc().rpc('ss_session_start', { p_source: 'manual' }); if (r.error) { fail(r); return; }
-      ST.sid = r.data; ST.t0 = Date.now(); ST.manualAway = false; ST.hidden = document.hidden; ST.state = curState(); paintStudy(); startTimers(); sendBeat();
+      ST.sid = r.data; ST.t0 = Date.now(); ST.manualAway = false; ST.hidden = document.hidden; ST.state = curState(); await loadSubj(); paintStudy(); startTimers(); sendBeat();
     },
     camToggle: async function () {
       if (ST.camOn) { camStop(); paintStudy(); await sendBeat(); return; }
@@ -693,9 +966,14 @@
         ST.camMsg = '기준 자세를 맞추는 중이에요(약 10초). 평소처럼 공부해 주세요.'; paintStudyKeepCam();
       } catch (e) { camStop(); paintStudy(); alert('카메라를 켤 수 없어요. 브라우저의 카메라 권한을 확인해 주세요.'); }
     },
-    studyAway: async function () { ST.manualAway = !ST.manualAway; ST.state = curState(); paintStudy(); await sendBeat(); },
+    studyAway: async function () {
+      ST.manualAway = !ST.manualAway; ST.state = curState();
+      if (ST.manualAway) { ST.prevSubj = (ST.cur && ST.cur.kind === 'study') ? ST.cur.subject : null; await subjSwitch('휴식', 'rest'); }
+      else { await subjSwitch(ST.prevSubj || null, 'study'); ST.prevSubj = null; }
+      paintStudy(); await sendBeat();
+    },
     studyEnd: async function () {
-      if (!confirm('자습을 종료할까요?')) return; var sid = ST.sid; studyStopTimers(); camStop(); ST.sid = null;
+      if (!confirm('자습을 종료할까요?')) return; var sid = ST.sid; studyStopTimers(); camStop(); ST.sid = null; ST.cur = null;
       await sbc().rpc('ss_session_end', { p_session: sid }); toast('자습을 종료했어요'); render();
     },
     tab: function (t) { S.tab = t; S.selQ = null; resetComposer(); render(); },
@@ -872,7 +1150,37 @@
   function reportRow(r) {
     return '<button class="rl" onclick="SS.openReport(\'' + r.id + '\')"><span><b>' + KIND[r.kind] + ' 학습 리포트</b><br><span class="hint">' + periodLabel(r) + '</span></span><span class="chip ok">' + (r.published_at ? fdt(r.published_at) + ' 발송' : '보기') + '</span></button>';
   }
-  function reportHTML(r, name, opts) {
+
+  /* 리포트 보강: 주차별 학습·과목 비중·질문 이해·주간 목표 */
+  var SUBC = ['#0B7A6B', '#1b64da', '#e6a700', '#e0561f', '#7048e8', '#adb5bd'];
+  function extraHTML(x) {
+    if (!x) return ''; var h = '', wk = x.weekly || [], sj = x.subjects || [], q = x.q || {}, gl = x.goals || [];
+    if (wk.length > 1) {
+      var mx = 1; wk.forEach(function (w) { if (w.focus_sec > mx) mx = w.focus_sec; });
+      h += '<h4>주차별 순공 시간</h4><div class="bars">' + wk.map(function (w) { return '<div style="height:' + Math.max(2, Math.round(w.focus_sec * 100 / mx)) + '%" title="' + w.w + '주 · ' + fmtDur(w.focus_sec) + '"></div>'; }).join('') + '</div><div class="blab">' + wk.map(function (w) { return '<span>' + String(w.w).slice(5).replace('-', '/') + '</span>'; }).join('') + '</div>'
+        + '<div class="legend">' + wk.map(function (w) { return '<span>' + String(w.w).slice(5).replace('-', '/') + '주 ' + fmtDur(w.focus_sec) + '</span>'; }).join('') + '</div>';
+    }
+    var st = sj.reduce(function (a, y) { return a + y.study_sec; }, 0);
+    if (st > 0) {
+      h += '<h4>과목별 학습 비중</h4><div class="sbar">' + sj.map(function (y, i) { return '<i style="width:' + (y.study_sec * 100 / st).toFixed(1) + '%;background:' + SUBC[i % SUBC.length] + '"></i>'; }).join('') + '</div><div class="legend">'
+        + sj.map(function (y, i) { return '<span><i style="background:' + SUBC[i % SUBC.length] + '"></i>' + esc(y.subject) + ' ' + fmtDur(y.study_sec) + ' (' + Math.round(y.study_sec * 100 / st) + '%)</span>'; }).join('') + '</div>';
+    }
+    if (q.total) h += '<h4>질문·이해 확인</h4><div class="kg"><div class="kp"><span>질문</span><b>' + q.total + '건</b></div><div class="kp"><span>해결 완료</span><b style="color:#12a150">' + (q.resolved || 0) + '건</b><small>학생 이해 확인 ' + (q.by_student || 0) + '건</small></div><div class="kp"><span>이해 확인 중</span><b>' + (q.checking || 0) + '건</b></div><div class="kp"><span>답변 대기</span><b>' + (q.waiting || 0) + '건</b></div></div>';
+    gl = gl.filter(function (g) { return g.goal || g.total; });
+    if (gl.length) h += '<h4>주간 목표와 계획 실천</h4><table class="rt"><tr><th>주 시작</th><th>주간 목표</th><th>완료</th></tr>' + gl.map(function (g) { return '<tr><td>' + String(g.week_start).slice(5).replace('-', '/') + '</td><td>' + esc(g.goal || '-') + '</td><td>' + (g.total ? g.done + ' / ' + g.total + '개 (' + Math.round(g.done * 100 / g.total) + '%)' : '-') + '</td></tr>'; }).join('') + '</table>';
+    return h;
+  }
+  async function fetchExtra(r) {
+    try { var x = await sbc().rpc('ss_report_extra', { p_student: r.student_id, p_start: r.period_start, p_end: r.period_end }); return x.error ? null : x.data; } catch (e) { return null; }
+  }
+  function reportCsv(r, name, ex) {
+    var m = r.metrics || {}, p = m.plan || {}, q = m.q || {}, rows = [['순공 시간(분)', mins(m.focus_sec)], ['총 자습(분)', mins(m.total_sec)], ['자습한 날', (m.days_studied || 0) + '/' + (m.days || 0)], ['자세 유지율(%)', m.hold_pct == null ? '' : m.hold_pct], ['이탈 의심(분)', mins(m.distracted_sec)], ['졸음 의심(분)', mins(m.drowsy_sec)], ['자리 비움(분)', mins(m.away_sec)], ['계획 완료', (p.done || 0) + '/' + (p.total || 0)], ['계획 달성률(%)', p.rate == null ? '' : p.rate], ['질문(건)', q.total || 0], ['답변(건)', q.answered || 0]];
+    if (ex) { (ex.weekly || []).forEach(function (w) { rows.push(['주차 ' + w.w + ' 순공(분)', mins(w.focus_sec)]); }); (ex.subjects || []).forEach(function (y) { rows.push(['과목 ' + y.subject + ' 학습(분)', mins(y.study_sec)]); }); (ex.goals || []).forEach(function (g) { rows.push(['주간 목표 ' + g.week_start, (g.goal || '') + ' (' + g.done + '/' + g.total + ')']); }); }
+    rows.push(['선생님 종합 의견', r.comment || '']);
+    downloadCSV((name || '학생') + '_' + KIND[r.kind] + '리포트_' + r.period_start + '.csv', ['항목', '값'], rows);
+  }
+
+  function reportHTML(r, name, opts, ex) {
     var m = r.metrics || {}, p = m.plan || {}, q = m.q || {}, pv = m.prev || {}, tot = m.total_sec || 0, h = '';
     h += '<div class="rp"><div class="rp-k">' + KIND[r.kind] + ' 학습 리포트</div><div class="rp-t">' + esc(name || '') + '</div><div class="rp-p">' + periodLabel(r) + (opts && opts.draft ? ' · <b style="color:#e8590c">초안 (아직 발송 전)</b>' : '') + '</div>';
     h += '<div class="kg">'
@@ -896,6 +1204,7 @@
     if (sk.length) h += '<h4>과목별 현황</h4><table class="rt"><tr><th>과목</th><th>계획 완료</th><th>완료한 학습 시간</th><th>질문</th></tr>' + sk.map(function (k) { var ps = (p.by_subject || {})[k] || {}; return '<tr><td>' + esc(k) + '</td><td>' + (ps.total ? ps.done + ' / ' + ps.total + '개' : '-') + '</td><td>' + (ps.minutes_done ? fmtDur(ps.minutes_done * 60) : '-') + '</td><td>' + ((q.by_subject || {})[k] || 0) + '건</td></tr>'; }).join('') + '</table>';
     if (p.total && p.late) h += '<div class="hint" style="margin-top:8px">기한이 지났지만 체크되지 않은 학습이 ' + p.late + '개 있어요.</div>';
     if ((m.reflections || []).length) h += '<h4>학생이 남긴 소감</h4>' + m.reflections.map(function (x) { return '<div class="tk"><span><b>' + esc(x.subject) + '</b> · ' + esc(x.title) + '<br><span class="hint">' + esc(x.text) + '</span></span></div>'; }).join('');
+    h += extraHTML(ex);
     if (r.comment) h += '<div class="rp-cm"><b>선생님 종합 의견</b><div>' + esc(r.comment) + '</div></div>';
     h += '<div class="rp-note">※ 학습 상태(이탈·졸음 의심 등)는 카메라·자리 신호로 자동 판정하는 <b>참고 지표</b>이며 실제와 다를 수 있습니다. 순공 시간은 "학습 중"으로 기록된 시간입니다.</div></div>';
     return h;
@@ -916,6 +1225,7 @@
     ov.innerHTML = '<div class="box wide ss"><div id="rp-body">' + reportHTML(r, name, opts) + '</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="rp-print">인쇄 / PDF 저장</button><button class="btn pri" id="rp-close">닫기</button></div></div>';
     ov.querySelector('#rp-close').onclick = function () { ov.remove(); };
     ov.querySelector('#rp-print').onclick = function () { printHTML(ov.querySelector('#rp-body').innerHTML); };
+    fetchExtra(r).then(function (ex) { if (ex && document.body.contains(ov)) { var b = ov.querySelector('#rp-body'); if (b) b.innerHTML = reportHTML(r, name, opts, ex); } });
   }
   function printHTML(html) {
     var w = window.open('', '_blank'); if (!w) { alert('팝업이 차단되어 인쇄 창을 열 수 없어요. 팝업을 허용해 주세요.'); return; }
@@ -943,12 +1253,13 @@
     S.repCache = {}; (lr.data || []).forEach(function (x) { S.repCache[x.id] = x; });
     var o = '<div class="ss">' + staffTabs('brief');
     o += '<div class="row" style="margin-top:12px;gap:6px"><span class="hint">학생</span>' + parts.map(function (x) { return '<button class="pill' + (x.student_id === R.sid ? ' on' : '') + '" onclick="SS.rpSel(\'' + x.student_id + '\')">' + esc(x.students.name) + '</button>'; }).join('') + '</div>';
-    var cur = R.open && S.repCache[R.open];
+    var cur = R.open && S.repCache[R.open], rex = null;
+    if (cur) { rex = await fetchExtra(cur); S.rpx = rex; }
     if (cur) {
       o += '<div class="row rowb" style="margin-top:12px"><button class="btn sm" onclick="SS.rpBack()">‹ 목록</button><span class="chip ' + (cur.status === 'published' ? 'ok' : 'gr') + '">' + (cur.status === 'published' ? '발송됨 · ' + fdt(cur.published_at) : '초안') + '</span></div>';
-      o += '<div style="margin-top:10px">' + reportHTML(cur, stu.name, { draft: cur.status !== 'published' }) + '</div>';
+      o += '<div style="margin-top:10px">' + reportHTML(cur, stu.name, { draft: cur.status !== 'published' }, rex) + '</div>';
       o += '<div class="card"><div class="h3">선생님 종합 의견</div><textarea id="rp-cm" rows="7" maxlength="2000" style="width:100%;margin-top:8px;border:1px solid #e5e8eb;border-radius:10px;padding:10px;font:inherit;font-size:13px" placeholder="학부모와 학생에게 전달할 종합 의견을 적어 주세요.">' + esc(cur.comment || '') + '</textarea>'
-        + '<div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" onclick="SS.rpDraft()">✍️ 초안 문구 넣기</button>' + (cur.status !== 'published' ? '<button class="btn sm" onclick="SS.rpRefresh()">↻ 수치 새로고침</button>' : '') + '<button class="btn sm" onclick="SS.rpPrint()">인쇄 / PDF</button></div>'
+        + '<div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" onclick="SS.rpDraft()">✍️ 초안 문구 넣기</button>' + (cur.status !== 'published' ? '<button class="btn sm" onclick="SS.rpRefresh()">↻ 수치 새로고침</button>' : '') + '<button class="btn sm" onclick="SS.rpPrint()">인쇄 / PDF</button><button class="btn sm" onclick="SS.rpCsv()">CSV</button></div>'
         + '<div class="row" style="margin-top:12px;gap:8px;justify-content:flex-end">'
         + (cur.status === 'published' ? '<button class="btn" onclick="SS.rpSave(\'published\')">의견 수정 저장</button><button class="btn warn" onclick="SS.rpSave(\'draft\')">발송 취소(비공개)</button>' : '<button class="btn" onclick="SS.rpSave(\'draft\')">임시 저장</button><button class="btn pri" onclick="SS.rpSave(\'published\')">학부모·학생에게 발송</button><button class="btn warn" onclick="SS.rpDel()">삭제</button>')
         + '</div><div class="hint" style="margin-top:8px">발송하면 학부모(학원앱)와 학생(독학관리 → 내 기록)이 열람할 수 있고, 학생에게 알림이 갑니다.</div></div></div>';
