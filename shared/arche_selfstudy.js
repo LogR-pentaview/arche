@@ -233,9 +233,10 @@
     S.qs = qr.data || [];
     var inQ = (S.tab === 'ask' || S.tab === 'list');
     function tb(k, on, lab) { return '<button class="tab' + (on ? ' on' : '') + '" onclick="SS.tab(\'' + k + '\')">' + lab + '</button>'; }
-    o += '<div class="tabs">' + tb('study', S.tab === 'study', '홈') + tb('plan', S.tab === 'plan', '학습 계획') + tb('ask', inQ, '질문하기' + (S.qs.filter(function (q) { return q.status === 'answered'; }).length ? ' ●' : '')) + tb('rec', S.tab === 'rec', '내 기록') + '</div>';
+    o += '<div class="tabs">' + tb('study', S.tab === 'study', '홈') + tb('plan', S.tab === 'plan', '학습 계획') + tb('ask', inQ, '질문하기' + (S.qs.filter(function (q) { return q.status === 'answered'; }).length ? ' ●' : '')) + tb('rec', S.tab === 'rec', '내 기록') + tb('meal', S.tab === 'meal', '식사신청') + '</div>';
     if (S.tab === 'plan') { h.innerHTML = o + '<div id="ss-plan"></div></div>'; mountPlan(document.getElementById('ss-plan')); return; }
-    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-nudge"></div><div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-meal"></div><div id="ss-ans"></div><div id="ss-cheer"></div></div>'; await studyInit(); return; }
+    if (S.tab === 'study') { h.innerHTML = o + '<div id="ss-nudge"></div><div id="ss-kpi"></div><div id="ss-study"></div><div id="ss-tasks"></div><div id="ss-ans"></div><div id="ss-cheer"></div></div>'; await studyInit(); return; }
+    if (S.tab === 'meal') { h.innerHTML = o + '<div id="ss-meal"></div></div>'; await paintMeal(); return; }
     if (S.tab === 'rec') { h.innerHTML = o + '<div id="ss-rec"></div></div>'; await recInit(); return; }
     if (inQ) o += '<div class="row" style="margin-top:10px;gap:8px"><button class="pill' + (S.tab === 'ask' ? ' on' : '') + '" onclick="SS.tab(\'ask\')">새 질문</button><button class="pill' + (S.tab === 'list' ? ' on' : '') + '" onclick="SS.tab(\'list\')">내 질문 기록 (' + S.qs.length + ')</button></div>';
     if (S.tab === 'ask') {
@@ -747,7 +748,7 @@
   async function paintMeal() {
     var box = document.getElementById('ss-meal'); if (!box || !window._activeStudent) return;
     var sr = await sbc().from('meal_settings').select('*').limit(1), set = sr.data && sr.data[0];
-    if (sr.error || !set || !set.enabled) { box.innerHTML = ''; return; }
+    if (sr.error || !set || !set.enabled) { box.innerHTML = '<div class="card"><div class="h3">🍱 식사 신청</div><div class="hint" style="margin-top:6px">지금은 식사 신청을 받지 않아요.</div></div>'; return; }
     var mr = await sbc().from('meal_menus').select('*').order('sort').order('created_at'), menus = (mr.data || []).filter(function (m) { return m.active && m.is_public; });
     var orr = await sbc().from('meal_orders').select('*').eq('student_id', window._activeStudent.id).eq('order_date', kstDay(new Date())).eq('status', 'ordered'), ord = {}; (orr.data || []).forEach(function (x) { ord[x.slot] = x; });
     var now = kstNowHMS(), o = '<div class="card"><div class="h3">🍱 오늘의 식사 신청</div>';
@@ -756,7 +757,7 @@
       o += '<div style="margin-top:12px"><div class="row rowb"><b>' + SLOT[sl] + '</b><span class="chip ' + (open ? 'ok' : 'gr') + '">' + (open ? '신청 가능 · ' + dl.slice(0, 5) + '까지' : '마감 ' + dl.slice(0, 5)) + '</span></div>';
       if (cur) o += '<div class="alert" style="margin-top:6px">신청 완료: <b>' + esc(cur.menu_name || '') + '</b>' + (open ? ' <button class="btn sm" onclick="SS.mealCancel(\'' + sl + '\')" style="margin-left:6px">취소</button>' : '') + '</div>';
       if (!L.length) { o += cur ? '' : '<div class="hint" style="margin-top:6px">등록된 메뉴가 없어요.</div>'; }
-      else if (open) o += L.map(function (m) { var ph = mealPhoto(m.photo_path); return '<button class="mn' + (cur && cur.menu_id === m.id ? ' on' : '') + '" onclick="SS.mealOrder(\'' + sl + '\',\'' + m.id + '\')">' + (ph ? '<img src="' + esc(ph) + '">' : '') + '<span style="flex:1"><b>' + esc(m.name) + '</b><br><span class="hint">' + (m.price == null ? '' : Number(m.price).toLocaleString() + '원') + '</span></span><span class="chip bl">' + (cur && cur.menu_id === m.id ? '선택됨' : cur ? '바꾸기' : '신청') + '</span></button>'; }).join('');
+      else o += (open ? '' : '<div class="hint" style="margin-top:6px">마감되어 신청할 수 없어요. 메뉴만 볼 수 있어요.</div>') + L.map(function (m) { var ph = mealPhoto(m.photo_path); return '<button class="mn' + (cur && cur.menu_id === m.id ? ' on' : '') + '"' + (open ? ' onclick="SS.mealOrder(\'' + sl + '\',\'' + m.id + '\')"' : ' disabled style="opacity:.55;cursor:default"') + '>' + (ph ? '<img src="' + esc(ph) + '">' : '') + '<span style="flex:1"><b>' + esc(m.name) + '</b><br><span class="hint">' + (m.price == null ? '' : Number(m.price).toLocaleString() + '원') + '</span></span>' + (open ? '<span class="chip bl">' + (cur && cur.menu_id === m.id ? '선택됨' : cur ? '바꾸기' : '신청') + '</span>' : '') + '</button>'; }).join('');
       o += '</div>';
     });
     box.innerHTML = o + '</div>';
