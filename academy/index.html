@@ -7376,58 +7376,135 @@ async function otherStudentTopics(s,track){
   }catch(e){ return ''; }
 }
 window._designTrack=window._designTrack||'dae';
+/* ===== 학생부 디자인 · 학기 단위 순차 생성 (고1: 학기별 6과목 / 고2·3: 일반선택 + 진로·융합선택 선택 / 서사는 3-1 차별화 진로 목적지로 완결) ===== */
+var _G1_SEM={'1':['공통국어1','공통수학1','공통영어1','통합과학1','통합사회1','한국사1'],'2':['공통국어2','공통수학2','공통영어2','통합과학2','통합사회2','한국사2']};
+var _ELEC={
+ '국어':{g:['화법과 언어','독서와 작문','문학'],c:['주제 탐구 독서','문학과 영상','직무 의사소통'],f:['독서 토론과 글쓰기','매체 의사소통','언어생활 탐구']},
+ '수학':{g:['대수','미적분Ⅰ','확률과 통계'],c:['미적분Ⅱ','기하','경제 수학','인공지능 수학','직무 수학'],f:['수학과 문화','실용 통계','수학과제 탐구']},
+ '영어':{g:['영어Ⅰ','영어Ⅱ','영어 독해와 작문'],c:['영어 발표와 토론','심화 영어','심화 영어 독해와 작문','직무 영어'],f:['영미 문학 읽기','영어와 매체','세계 문화와 영어']},
+ '사회':{g:['세계시민과 지리','세계사','사회와 문화','현대사회와 윤리'],c:['한국지리 탐구','도시의 미래 탐구','동아시아 역사 기행','정치','법과 사회','경제','윤리와 사상','인문학과 윤리','국제 관계의 이해'],f:['여행지리','역사로 탐구하는 현대 세계','사회문제 탐구','금융과 경제생활','윤리문제 탐구','기후변화와 지속가능한 세계']},
+ '과학':{g:['물리학','화학','생명과학','지구과학'],c:['역학과 에너지','전자기와 양자','물질과 에너지','화학 반응의 세계','세포와 물질대사','생물의 유전','지구시스템과학','행성우주과학'],f:['과학의 역사와 문화','기후변화와 환경생태','융합과학 탐구','과학과제 연구']}
+};
+var _DESIGN_MAXC=10;
+function _designSems(tg){ return tg===3?['3-1']:[tg+'-1',tg+'-2']; }
+function _isChItem(x){ return ['자율','진로','동아리','봉사'].indexOf(x.area)>=0; }
+async function _designNextSem(s,tg,phase){
+  var r=await sb.from('design_items').select('sem,area,subject').eq('student_id',s.id);
+  var rows=(r.data||[]).filter(function(x){ return String(x.sem||'').charAt(0)===String(tg); });
+  var sems=_designSems(tg), exp=(phase==='changche')?4:(tg===1?6:1);
+  for(var i=0;i<sems.length;i++){
+    var n=rows.filter(function(x){ return x.sem===sems[i]&&(phase==='changche'?_isChItem(x):!_isChItem(x)); }).length;
+    if(n<exp) return sems[i];
+  }
+  var lab=(phase==='changche'?'창체 ':'주요과목 ');
+  if(sems.length===1){ return confirm('고'+tg+' '+lab+'설계(3학년 1학기)가 이미 있습니다.\n아직 전달·승인되지 않은 항목을 다시 생성할까요?')?sems[0]:null; }
+  if(confirm('고'+tg+' '+lab+'1·2학기 설계가 모두 있습니다.\n[확인] 1학기 다시 생성 / [취소] 2학기 다시 생성')) return sems[0];
+  return confirm('2학기 설계를 다시 생성할까요? (미전달·미승인 항목만 교체됩니다)')?sems[1]:null;
+}
+async function _saveSemCourses(s,sem,arr){
+  try{ var prev=await _latestMetric(s.id,'course_confirmed'); var by=Object.assign({},(prev&&prev.byGrade)||{}); by[sem]=arr;
+    await sb.from('student_metrics').insert({student_id:s.id,metric_type:'course_confirmed',payload:{byGrade:by}}); }catch(e){}
+}
+async function _semPreset(s,tg,sem){
+  try{ var p=await _latestMetric(s.id,'course_confirmed'); var a=p&&p.byGrade&&p.byGrade[sem]; if(Array.isArray(a)&&a.length)return a; }catch(e){}
+  try{ var nm=await _latestMetric(s.id,'naesin'); var t=[]; ((nm&&nm.courses)||[]).forEach(function(c){ if(c.sem===sem&&c.subject&&t.indexOf(c.subject)<0)t.push(c.subject); }); if(t.length)return t; }catch(e){}
+  var d=[]; Object.keys(_ELEC).forEach(function(k){ _ELEC[k].g.slice(0,2).forEach(function(x){d.push(x);}); }); return d;
+}
+function _pickElectives(tg,sem,preset){
+  return new Promise(function(resolve){
+    var old=document.getElementById('design-elec-ov'); if(old)old.remove();
+    var ov=document.createElement('div'); ov.id='design-elec-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px';
+    function grp(lab,arr){ return '<div style="margin-top:6px"><span style="font-size:11px;color:var(--ink-mute);font-weight:700">'+lab+'</span><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px">'+arr.map(function(n){ return '<label style="font-size:12.5px;white-space:nowrap"><input type="checkbox" class="de-ck" value="'+esc(n)+'"'+(preset.indexOf(n)>=0?' checked':'')+'> '+esc(n)+'</label>'; }).join('')+'</div></div>'; }
+    var h='<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;max-width:780px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px">'
+      +'<div style="font-size:16px;font-weight:800">고'+tg+' '+sem.charAt(2)+'학기 · 설계할 과목 선택</div>'
+      +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">일반선택은 주요과목으로 기본 제시됩니다. 이 학기에 학생이 실제 이수하는 과목만 체크하고, 진로선택·융합선택은 필요한 과목을 추가로 선택하세요. 체크한 과목마다 탐구 1개가 만들어집니다(최대 '+_DESIGN_MAXC+'과목).</div>';
+    Object.keys(_ELEC).forEach(function(k){ var e=_ELEC[k]; h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">'+k+'</b>'+grp('일반선택 (주요과목)',e.g)+grp('진로선택',e.c)+grp('융합선택',e.f)+'</div>'; });
+    h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid var(--line,#eee);padding-top:10px"><span id="de-cnt" style="font-size:12.5px;flex:1"></span><button class="btn" id="de-cancel">취소</button><button class="btn" id="de-ok" style="font-weight:800">이 과목으로 생성</button></div></div>';
+    ov.innerHTML=h; document.body.appendChild(ov);
+    function upd(){ var n=ov.querySelectorAll('.de-ck:checked').length; var c=ov.querySelector('#de-cnt'); c.textContent='선택 '+n+'과목'+(n>_DESIGN_MAXC?' · 최대 '+_DESIGN_MAXC+'과목까지 가능합니다':''); c.style.color=n>_DESIGN_MAXC?'var(--risk)':''; ov.querySelector('#de-ok').disabled=(n<1||n>_DESIGN_MAXC); }
+    ov.addEventListener('change',upd); upd();
+    ov.querySelector('#de-cancel').onclick=function(){ ov.remove(); resolve(null); };
+    ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
+  });
+}
 async function genDesign(phase){
   phase=phase||'subject';
   if((window._designTrack||'dae')==='goip'){ return genGDesignItems(phase); }
   const body=document.getElementById('design-body');
   const s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
   var tg=await _pickDesignGrade(s,phase); if(!tg)return;
-  var tgCourses=(phase==='subject')?(tg===1?_G1_COMMON.slice():(tg>=2?await _confirmedCourses(s,tg):[])):[];
-  if(phase==='subject'&&tg>=2&&!tgCourses.length){ await designConfirmCourses(tg,true); return; }
-  showGen(true, phase==='changche'?'창체활동을 설계하고 있어요…':'주요과목 탐구활동을 설계하고 있어요…');
+  var sem=await _designNextSem(s,tg,phase); if(!sem)return;
+  var semNo=sem.charAt(2);
+  // 이전 학기 항목 미승인 경고(서사 연결)
+  try{
+    var prevR=await sb.from('design_items').select('sem,approved,status,area').eq('student_id',s.id);
+    var order=['1-1','1-2','2-1','2-2','3-1'], ti=order.indexOf(sem);
+    var pend=(prevR.data||[]).filter(function(x){ var xi=order.indexOf(x.sem); return xi>=0&&xi<ti&&(phase==='changche'?_isChItem(x):!_isChItem(x))&&!x.approved&&x.status!=='완료'; }).length;
+    if(pend&&!confirm('이전 학기 항목 중 승인·완료되지 않은 것이 '+pend+'개 있습니다.\n서사 연결이 약해질 수 있어요. 계속할까요?'))return;
+  }catch(e){}
+  var courses=[];
+  if(phase==='subject'){
+    if(tg===1){ courses=(_G1_SEM[semNo]||[]).slice(); }
+    else{
+      var preset=await _semPreset(s,tg,sem);
+      courses=await _pickElectives(tg,sem,preset); if(!courses||!courses.length)return;
+      await _saveSemCourses(s,sem,courses);
+    }
+  }
+  showGen(true, phase==='changche'?('고'+tg+' '+semNo+'학기 창체 활동을 설계하고 있어요…'):('고'+tg+' '+semNo+'학기 주요과목 '+courses.length+'개 탐구를 설계하고 있어요…'));
   try{
     genStep('학생 자료를 불러오는 중…');
     var se=await sb.from('student_setech').select('subject,text').eq('student_id',s.id).eq('source','interview').limit(30);
     var setechTxt=(se.data||[]).map(function(x){return (x.subject||'')+': '+(x.text||'');}).join('\n').slice(0,3500);
-    var mx=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','naesin').order('measured_at',{ascending:false}).limit(1);
-    var subjList=Array.from(new Set(((mx.data&&mx.data[0]&&mx.data[0].payload&&mx.data[0].payload.courses)||[]).map(function(c){return c.subject;}).filter(Boolean)));
     var q4r=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','qual4').order('measured_at',{ascending:false}).limit(1);
     var q4=(q4r.data&&q4r.data[0]&&q4r.data[0].payload)||{};
     var gye=await resolveField(s.target_major);
-    var _exTxt=await extraCtx(s.id);
     var cnTxt=''; var cn=await careernet('major_search',(s.target_major||''));
     if(cn&&cn.items&&cn.items[0]){ var it0=cn.items[0]; cnTxt='[커리어넷 학과정보] 계열:'+(it0.series||'')+' / 학과:'+(it0.major||'')+' / 개설:'+(it0.facil||'').slice(0,150); }
-    // 활동 없으면 상담내용 반영
     var conTxt='';
     if(!setechTxt || setechTxt.length<20){
       var cq=await sb.from('consultations').select('*').eq('student_id',s.id).order('created_at',{ascending:false}).limit(3);
       conTxt=(cq.data||[]).map(function(c){return '['+(c.kind==='parent'?'학부모상담':'학생상담')+'] 희망:'+(c.target_univ||'')+' '+(c.target_major||'')+' '+(c.career||'')+' / 활동현황:'+(c.activities||'')+' / 메모:'+(c.memo||'');}).join('\n');
     }
     if(s.is_rookie){ var _obD=onboardingText(s); if(_obD)conTxt=(conTxt?conTxt+'\n':'')+_obD; }
-    var major=(subjList.length?subjList:['국어','영어','수학','과학','사회']);
     var avoidTxt=await otherStudentTopics(s,'dae');
-    genStep(phase==='changche'?'창체 4영역 활동을 구성 중…':'과목 간 연계 서사를 구성 중…');
+    var curCareer=(s.career||s.target_major||'');
+    // 진로 변경 감지 → 기존 서사 자산을 살려 새 진로로 전환
+    var pivot='';
+    try{
+      var dc=await _latestMetric(s.id,'design_career'); var pc=dc&&dc.career;
+      var norm=function(x){return String(x||'').replace(/\s/g,'');};
+      if(pc&&curCareer&&norm(pc)!==norm(curCareer)){
+        pivot='[진로 변경 감지 — 서사 전환 규칙] 이전 설계의 희망진로는 「'+pc+'」, 현재는 「'+curCareer+'」이다. 기존 항목(아래 이전 항목)을 폐기·부정하지 말고, 그 탐구의 관심·개념·방법·결론을 새 진로로 이어지는 \'근거와 출발점\'으로 재해석해 전환 서사를 만들어라(예: 이전 탐구에서 발견한 문제의식이 새 진로에서 어떻게 확장되는가). 이번 학기 항목 goal에 \'기존 탐구와 새 진로의 연결\'을 명시하고, 서사의 종착점(3-1 차별화된 진로 목적지)은 새 진로 기준으로 설정하라.\n';
+      }
+    }catch(e){}
     var kw='';
-    try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:(s.career||s.target_major||''),field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
-    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(','),golden:'★outline(탐구보고서 목차)은 반드시 2단계로 작성: 대목차 5~7개(서론~결론) + 각 대목차 아래 세부 항목 2~3개(예: "2. 현황 분석", "   2.1 ○○ 자료 조사", "   2.2 △△ 비교·분석"). 세부 항목마다 학생이 무엇을 조사·분석·작성하는지 구체적으로 명시. 배열 원소 하나가 한 줄. 문장 대필 금지(구조만).'},'arche-ai-next');
-    if(d&&d.needs_courses){ showGen(false); if(body)body.innerHTML='<div style="padding:20px;color:var(--ink)">'+esc(d.message||'선택과목 확정 후 생성할 수 있어요.')+'</div>'; return; }
+    try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:curCareer,field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
+    if(Array.isArray(kw))kw=kw.join(', ');
+    // 이전 학기 항목(서사 이어받기) + 시작 seq
+    var allR=await sb.from('design_items').select('id,sem,area,subject,title,goal,status,approved,seq,sent,submission,stage,differentiator').eq('student_id',s.id).order('seq',{ascending:true});
+    var all=allR.data||[];
+    var order2=['1-1','1-2','2-1','2-2','3-1'], ti2=order2.indexOf(sem);
+    var prevItems=all.filter(function(x){ var xi=order2.indexOf(x.sem); return xi<ti2; }).map(function(x){ return {sem:x.sem,subject:x.subject,area:x.area,title:x.title,goal:String(x.goal||'').slice(0,120),differentiator:String(x.differentiator||'').slice(0,80),done:!!x.approved||x.status==='완료'}; });
+    var delIds=all.filter(function(x){ return x.sem===sem&&(phase==='changche'?_isChItem(x):!_isChItem(x))&&!x.sent&&!x.approved&&!x.submission&&(!x.status||x.status==='예정'); }).map(function(x){return x.id;});
+    var maxSeq=all.filter(function(x){return delIds.indexOf(x.id)<0;}).reduce(function(m,x){return Math.max(m,(typeof x.seq==='number'?x.seq:0));},0);
+    genStep('학기 간 연결 서사를 구성 중…');
+    var outlineRule='★outline(탐구보고서 목차)은 반드시 2단계로 작성: 대목차 5~7개(서론~결론) + 각 대목차 아래 세부 항목 2~3개(예: "2. 현황 분석", "   2.1 ○○ 자료 조사", "   2.2 △△ 비교·분석"). 세부 항목마다 학생이 무엇을 조사·분석·작성하는지 구체적으로 명시. 배열 원소 하나가 한 줄. 문장 대필 금지(구조만).';
+    var d=await callAI('design_record',{phase:phase,sem:sem,courses:courses,career:curCareer,field:gye,target:(s.target_univ||''),context:pivot+setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,keywords:kw,student_id:s.id,prev_items:JSON.stringify(prevItems),start_seq:maxSeq+1,outline_rule:outlineRule},'arche-ai-design');
     var o=JSON.parse(d.text);
+    var todo=(o.todo||[]).map(function(t,i){return {student_id:s.id,stage:t.stage||null,differentiator:t.differentiator||null,grade:String(tg),sem:sem,subject:t.subject||'',area:(phase==='changche'?(t.area||t.subject||'자율'):'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:(maxSeq+1+i),status:'예정',sent:false};});
+    if(!todo.length){ showGen(false); alert('생성 결과가 비었습니다. 다시 시도하세요.'); return; }
     genStep('설계를 저장하는 중…');
-    if(o.done&&o.done.length){ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{done:o.done||[],priority:o.priority||'',narrative:o.narrative||''}}); }
-    // phase별 부분 삭제 후 삽입
-    var _old=await sb.from('design_items').select('id,grade,area,status,sent,approved,submission').eq('student_id',s.id);
-    var _ids=(_old.data||[]).filter(function(x){
-      var g=String(x.grade||'').replace(/[^0-9]/g,'').charAt(0);
-      var isCh=['자율','진로','동아리','봉사'].indexOf(x.area)>=0;
-      return g===String(tg) && (phase==='changche'?isCh:!isCh) && !x.sent && !x.approved && !x.submission && (!x.status||x.status==='예정');
-    }).map(function(x){return x.id;});
-    if(_ids.length) await sb.from('design_items').delete().in('id',_ids);
-    var todo=(o.todo||[]).map(function(t){return {student_id:s.id,stage:t.stage||null,differentiator:t.differentiator||null,grade:String(t.grade||tg),sem:t.sem||'',subject:t.subject||'',area:t.area||(phase==='changche'?'자율':'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:t.seq||0,status:'예정',sent:false};});
-    if(todo.length)await sb.from('design_items').insert(todo);
+    if(delIds.length) await sb.from('design_items').delete().in('id',delIds);
+    await sb.from('design_items').insert(todo);
+    try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design_career',payload:{career:curCareer,sem:sem,at:new Date().toISOString()}}); }catch(e){}
+    if(o.narrative){ try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{narrative:o.narrative,priority:o.priority||'',sem:sem}}); }catch(e){} }
     await logDesignGen(s,'dae',phase);
     showGen(false);
     renderDesign(); if(window.renderTopics)renderTopics();
-  }catch(e){ showGen(false); if(body)body.innerHTML='<div style="color:var(--risk);padding:20px">생성 실패: '+esc(e.message||e)+'</div>'; }
+    var miss=(o.missing||[]); 
+    if(window.toast)toast('고'+tg+' '+semNo+'학기 '+todo.length+'개 설계 완료'+(miss.length?' · 누락 '+miss.join(', ')+' (다시 생성하면 보충)':'')+(sem==='3-1'?' · 서사 완결(진로 목적지 확정)':''),true);
+  }catch(e){ showGen(false); if(body)body.innerHTML='<div style="color:var(--risk);padding:20px">생성 실패: '+esc(e.message||e)+'</div>'; else alert('생성 실패: '+(e.message||e)); }
 }
 window._designTrack=window._designTrack||'dae';
 async function genGDesignItems(phase, customSubject){
@@ -7950,7 +8027,7 @@ renderDesign=async function(){
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
     h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
       +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
-      +'<button class="btn" onclick="designConfirmCourses()">선택과목 확정</button>'
+      
       +'<button class="btn" onclick="designNarrativeCheck()">서사 점검</button>'
       +'<button class="btn" onclick="designPublishCourseware()">코스웨어로 전달(초안)</button></div><div id="design-narr" style="margin-top:10px"></div>';
     body.insertBefore(h,body.firstChild);
