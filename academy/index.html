@@ -10006,8 +10006,8 @@ function bcAdmPanel(){
    +'<div style="font-weight:800;font-size:13px;margin-bottom:8px">📑 입시 상담 정보 <span style="font-weight:400;font-size:11px;color:var(--ink-mute)">(진로 목표·목표 대학/학과는 위 칸에 입력)</span></div>'
    +'<div style="font-size:12px;font-weight:700;margin:6px 0 4px">1. 현재 종합내신</div>'
    +'<div style="display:flex;gap:6px;margin-bottom:6px"><select id="bc-sys" style="'+I+';flex:0 0 96px"><option value="9">9등급제</option><option value="5">5등급제</option></select>'+f('bc-ov','종합 내신 평균 (예: 2.35)',1)+'</div>'
-   +'<div style="font-size:11px;color:var(--ink-mute);margin-bottom:3px">수학·국어 점수 비교(참고용): 중학교 → 고1</div>'
-   +'<div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-mm','수학 중학교',1)+f('bc-mh','수학 고1',1)+f('bc-km','국어 중학교',1)+f('bc-kh','국어 고1',1)+'</div>'
+   +'<div style="font-size:11px;color:var(--ink-mute);margin-bottom:3px">수학·국어·영어 점수 비교(참고용): 중학교 → 고1</div>'
+   +'<div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-mm','수학 중학교',1)+f('bc-mh','수학 고1',1)+f('bc-km','국어 중학교',1)+f('bc-kh','국어 고1',1)+'</div><div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-em','영어 중학교',1)+f('bc-eh','영어 고1',1)+'</div>'
    +'<div style="font-size:12px;font-weight:700;margin:8px 0 4px">2. 모의고사 점수</div>'
    +'<div style="margin-bottom:5px">'+f('bc-mk-lb','시행 회차 (예: 2025.11 고2 전국연합)')+'</div>'
    +'<div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-mk-k','국어(등급/백분위)',1)+f('bc-mk-m','수학',1)+f('bc-mk-e','영어',1)+f('bc-mk-1','탐구1',1)+f('bc-mk-2','탐구2',1)+'</div>'
@@ -10024,7 +10024,7 @@ async function bcAdmPrefill(sid){
   var pa=await _latestMetric(sid,'admission_consult');
   if(pa&&!ov.value){ // 직전 입시 상담 값 불러오기
     var set=function(id,v){ var e=document.getElementById(id); if(e&&v!=null&&!e.value)e.value=v; };
-    set('bc-ov',pa.overall); set('bc-mm',pa.math_mid); set('bc-mh',pa.math_high); set('bc-km',pa.kor_mid); set('bc-kh',pa.kor_high);
+    set('bc-ov',pa.overall); set('bc-mm',pa.math_mid); set('bc-mh',pa.math_high); set('bc-km',pa.kor_mid); set('bc-kh',pa.kor_high); set('bc-em',pa.eng_mid); set('bc-eh',pa.eng_high);
     var sy=document.getElementById('bc-sys'); if(sy&&pa.system)sy.value=pa.system;
     var mk=pa.mock||{}; set('bc-mk-lb',mk.label); set('bc-mk-k',mk.kor); set('bc-mk-m',mk.math); set('bc-mk-e',mk.eng); set('bc-mk-1',mk.t1); set('bc-mk-2',mk.t2);
     var ac=pa.activities||{}; set('bc-ac1',ac.g1); set('bc-ac2',ac.g2); set('bc-ac3',ac.g3);
@@ -10035,7 +10035,7 @@ async function bcAdmPrefill(sid){
 }
 function bcAdmCollect(){
   var g=function(i){ return bcV(i); };
-  return {system:g('bc-sys')||'9',overall:g('bc-ov'),math_mid:g('bc-mm'),math_high:g('bc-mh'),kor_mid:g('bc-km'),kor_high:g('bc-kh'),
+  return {system:g('bc-sys')||'9',overall:g('bc-ov'),math_mid:g('bc-mm'),math_high:g('bc-mh'),kor_mid:g('bc-km'),kor_high:g('bc-kh'),eng_mid:g('bc-em'),eng_high:g('bc-eh'),
     mock:{label:g('bc-mk-lb'),kor:g('bc-mk-k'),math:g('bc-mk-m'),eng:g('bc-mk-e'),t1:g('bc-mk-1'),t2:g('bc-mk-2')},
     career:g('bc-c'),target_univs:g('bc-t'),
     pathways:[].map.call(document.querySelectorAll('.bc-pw:checked'),function(c){return c.value;}),
@@ -10044,7 +10044,7 @@ function bcAdmCollect(){
 async function bcMakeReport(sid,A,memo){
   var st=(window._bc.students||[]).filter(function(x){return x.id===sid;})[0]||{};
   var sess=(await sb.auth.getSession()).data.session;
-  var payload={student_id:sid,student:{name:st.name,grade:st.grade,school:st.school},naesin:{system:A.system,overall:A.overall,math_mid:A.math_mid,math_high:A.math_high,kor_mid:A.kor_mid,kor_high:A.kor_high},mock:A.mock,career:A.career,target_univs:A.target_univs,pathways:A.pathways,activities:A.activities,memo:memo};
+  var payload={student_id:sid,student:{name:st.name,grade:st.grade,school:st.school},naesin:{system:A.system,overall:A.overall,math_mid:A.math_mid,math_high:A.math_high,kor_mid:A.kor_mid,kor_high:A.kor_high},mock:A.mock,career:A.career,target_univs:A.target_univs,pathways:A.pathways,activities:A.activities,memo:String(memo||'')+((A.eng_mid||A.eng_high)?(' [참고 점수] 영어(중학교→고1): '+(A.eng_mid||'-')+' → '+(A.eng_high||'-')):'')};
   var res=await fetch(SB_URL+'/functions/v1/arche-ai-report',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify({payload:payload})});
   var d=await res.json(); if(!res.ok)throw new Error(d.error||'리포트 생성 오류');
   var data={student:st,input:A,at:new Date().toISOString()};
@@ -10082,6 +10082,7 @@ function bcReportHtml(data,rep){
     +tr(['종합 내신',(rep.sys===5?'5등급제 ':'9등급제 ')+(A.overall||'미입력')+(rep.sys===9?(' → 5등급 환산 '+(rep.g5!=null?rep.g5+' (근사)':'환산표 범위 밖')):(' → 9등급 환산 '+(rep.g9!=null?rep.g9+' (근사)':'환산표 범위 밖')))])
     +tr(['수학 (중학교 → 고1)',(A.math_mid||'-')+' → '+(A.math_high||'-')])
     +tr(['국어 (중학교 → 고1)',(A.kor_mid||'-')+' → '+(A.kor_high||'-')])
+    +tr(['영어 (중학교 → 고1)',(A.eng_mid||'-')+' → '+(A.eng_high||'-')])
     +tr(['모의고사 ('+(mk.label||'회차 미입력')+')','국어 '+(mk.kor||'-')+' / 수학 '+(mk.math||'-')+' / 영어 '+(mk.eng||'-')+' / 탐구1 '+(mk.t1||'-')+' / 탐구2 '+(mk.t2||'-')])
     +tr(['진로 목표',A.career])+tr(['목표 대학·학과',A.target_univs])+tr(['희망 전형',(A.pathways||[]).join(', ')||'미선택'])+'</table>'+li(ai.profile_notes)
     +'<div class="wn">5등급 환산값은 환산표 기반 AI 예측 근사치이며, 상위 30% 구간 밖은 환산하지 않습니다. 정시 수능 백분위는 환산하지 않습니다.'+(rep.convNote?' ('+esc(rep.convNote)+')':'')+'</div>';
