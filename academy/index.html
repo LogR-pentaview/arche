@@ -1436,6 +1436,7 @@
           <div id="design-actions" style="display:flex;gap:10px 14px;margin:8px 0 16px;flex-wrap:wrap;align-items:center"><b style="font-size:12px">대상 학년</b><select id="design-grade" class="inp" style="width:auto"><option value="1">고1</option><option value="2">고2</option><option value="3">고3</option></select>
 <span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">① 주요과목 탐구</b><button class="btn" onclick="genDesign('subject',1)">1학기용</button><button class="btn" onclick="genDesign('subject',2)">2학기용</button></span>
 <span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">② 창체 설계</b><button class="btn" onclick="genDesign('changche',1)">1학기용</button><button class="btn" onclick="genDesign('changche',2)">2학기용</button></span>
+<button class="btn" onclick="designPriorEdit()" title="고2·고3 중간 합류 학생: 이전에 한 활동을 요약해 넣으면 그 활동에 이어지는 서사로 생성됩니다">📝 기존 활동 입력(중간 합류)</button><span id="design-prior-st" style="font-size:11px;color:var(--ink-mute)"></span>
 <span style="font-size:11px;color:var(--ink-mute)">고3은 1학기만 · 생성하면 코스웨어 초안이 자동 구성됩니다</span></div>
           <div id="design-courses"></div>
           <div id="design-priority-top"></div>
@@ -7430,6 +7431,24 @@ function _pickElectives(tg,sem,preset){
     ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
   });
 }
+/* 중간 합류 학생: 기존 활동 요약 → 서사의 출발점 */
+async function designPriorEdit(){
+  var s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
+  var cur=await _latestMetric(s.id,'prior_activities'); var old=document.getElementById('design-prior-ov'); if(old)old.remove();
+  var ov=document.createElement('div'); ov.id='design-prior-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px';
+  ov.innerHTML='<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;max-width:720px;width:100%;padding:18px 20px">'
+   +'<div style="font-size:16px;font-weight:800">기존 활동 요약 (중간 합류)</div>'
+   +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">이 학생이 합류 전에 한 활동을 학년·학기별로 간단히 적어주세요. 이 내용을 서사의 출발점으로 삼아 이어지는 설계를 생성합니다. (교과 탐구·동아리·자율·진로·봉사·독서·대회 등, 한 줄씩)</div>'
+   +'<textarea id="design-prior-ta" rows="9" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:13px" placeholder="예)\n고1 1학기 수학: 로그 함수로 지진 규모 비교 탐구\n고1 동아리(역사탐구반): 일제강점기 도시 변화 조사 발표\n고2 1학기 진로활동: 문화재 보존 직업 인터뷰\n희망 진로가 중간에 건축 → 문화재보존으로 바뀜">'+esc((cur&&cur.text)||'')+'</textarea>'
+   +'<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><button class="btn" id="dp-cancel">닫기</button>'+(cur&&cur.text?'<button class="btn" id="dp-clear">삭제</button>':'')+'<button class="btn" id="dp-ok" style="font-weight:800">저장</button></div></div>';
+  document.body.appendChild(ov);
+  async function save(t){ try{ var r=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'prior_activities',payload:{text:t,at:new Date().toISOString()}}); if(r.error)throw r.error; ov.remove(); _designPriorStatus(s); if(window.toast)toast(t?'기존 활동 요약을 저장했습니다':'삭제했습니다',true); }catch(e){ alert('저장 실패: '+(e.message||e)); } }
+  ov.querySelector('#dp-cancel').onclick=function(){ov.remove();};
+  ov.querySelector('#dp-ok').onclick=function(){ var t=ov.querySelector('#design-prior-ta').value.trim(); if(!t){alert('내용을 입력하세요.');return;} save(t.slice(0,4000)); };
+  var c=ov.querySelector('#dp-clear'); if(c)c.onclick=function(){ if(confirm('기존 활동 요약을 삭제할까요?'))save(''); };
+}
+async function _designPriorStatus(s){ try{ var el=document.getElementById('design-prior-st'); if(!el)return; var c=await _latestMetric(s.id,'prior_activities'); el.textContent=(c&&c.text)?'✓ 기존 활동 입력됨':''; }catch(e){} }
+window.designPriorEdit=designPriorEdit;
 /* 설계 항목 → 코스웨어 초안 자동 구성 (학기·종류별 1코스) */
 async function _designToCourse(s,tg,sem,phase){
   var semNo=sem.charAt(2), isCh=(phase==='changche');
@@ -7511,6 +7530,7 @@ async function genDesign(phase,semNo0){
     }
     if(s.is_rookie){ var _obD=onboardingText(s); if(_obD)conTxt=(conTxt?conTxt+'\n':'')+_obD; }
     var avoidTxt=await otherStudentTopics(s,'dae');
+    _designPriorStatus(s);
     var curCareer=(s.career||s.target_major||'');
     // 진로 변경 감지 → 기존 서사 자산을 살려 새 진로로 전환
     var pivot='';
@@ -7519,6 +7539,11 @@ async function genDesign(phase,semNo0){
       var norm=function(x){return String(x||'').replace(/\s/g,'');};
       if(pc&&curCareer&&norm(pc)!==norm(curCareer)){
         pivot='[진로 변경 감지 — 서사 전환 규칙] 이전 설계의 희망진로는 「'+pc+'」, 현재는 「'+curCareer+'」이다. 기존 항목(아래 이전 항목)을 폐기·부정하지 말고, 그 탐구의 관심·개념·방법·결론을 새 진로로 이어지는 \'근거와 출발점\'으로 재해석해 전환 서사를 만들어라(예: 이전 탐구에서 발견한 문제의식이 새 진로에서 어떻게 확장되는가). 이번 학기 항목 goal에 \'기존 탐구와 새 진로의 연결\'을 명시하고, 서사의 종착점(3-1 차별화된 진로 목적지)은 새 진로 기준으로 설정하라.\n';
+      }
+    }catch(e){}
+    try{
+      var pa=await _latestMetric(s.id,'prior_activities');
+      if(pa&&pa.text){ pivot+='[합류 전 기존 활동 — 서사의 출발점] 이 학생은 중간에 합류했다. 아래는 합류 전에 이미 수행한 활동 요약이다. 이를 이전 학기 서사로 간주하고, 개념·관심·방법·결론을 이어받아 연결되는 설계를 만들어라. 기존 활동과 중복되는 주제는 피하고, 이번 학기 항목 goal에 \'기존 활동과의 연결\'을 명시하라. 서사의 종착점(3-1 차별화된 진로 목적지)까지 남은 단계를 역산해 배치하라.\n'+String(pa.text).slice(0,3000)+'\n';
       }
     }catch(e){}
     var kw='';
@@ -7989,7 +8014,8 @@ async function _pickDesignGrade(s,phase){
   if(g>1){
     var r=await sb.from('design_items').select('grade,approved,status').eq('student_id',s.id);
     var prev=(r.data||[]).filter(function(x){var xg=parseInt(String(x.grade||'').replace(/[^0-9]/g,'').charAt(0),10);return xg&&xg<g;});
-    if(!prev.length){ if(!confirm('고'+(g-1)+' 이전 학년 설계가 없습니다. 그래도 고'+g+'만 생성할까요?'))return 0; }
+    var _pa=null; try{ _pa=await _latestMetric(s.id,'prior_activities'); }catch(e){}
+    if(!prev.length&&!(_pa&&_pa.text)){ if(!confirm('고'+(g-1)+' 이전 학년 설계가 없습니다.\n중간 합류 학생이면 [기존 활동 입력]으로 이전 활동을 먼저 넣으면 이어지는 서사로 생성됩니다.\n그래도 고'+g+'만 생성할까요?'))return 0; }
     else if(prev.some(function(x){return !x.approved&&x.status!=='완료';})){ if(!confirm('이전 학년 항목 중 승인·완료되지 않은 것이 있습니다.\n서사 연결이 약해질 수 있어요. 계속할까요?'))return 0; }
   }
   return g;
@@ -8074,6 +8100,7 @@ renderDesign=async function(){
       +'<button class="btn" onclick="designSendCourses()">📨 이 학년 코스 학생에게 전송</button></div><div id="design-narr" style="margin-top:10px"></div>';
     var _gs=document.getElementById('design-grade'); if(_gs&&_gs.value!==cur&&!window._designGradeSetByUser){ _gs.value=cur; }
     body.insertBefore(h,body.firstChild);
+    try{ if(window._activeStudent)_designPriorStatus(window._activeStudent); }catch(e){}
   }catch(e){}
 };
 
