@@ -1432,8 +1432,11 @@
         <div id="cwb-sr" style="margin-top:16px"></div>
         <div id="design-section" style="margin-top:28px">
           <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
-          <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
-          <div id="design-actions" style="display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap"><button class="btn" onclick="genDesign('subject')">① 주요과목 탐구 설계 생성</button><button class="btn" onclick="genDesign('changche')">② 창체 설계 생성</button></div>
+          <div class="note" style="margin-bottom:10px">학기 버튼을 누르면 설계가 생성되고 코스웨어 초안이 자동으로 만들어집니다. 검토 후 ‘학생에게 전송’만 누르세요. 이전 학기 결과를 이어받습니다.</div>
+          <div id="design-actions" style="display:flex;gap:10px 14px;margin:8px 0 16px;flex-wrap:wrap;align-items:center"><b style="font-size:12px">대상 학년</b><select id="design-grade" class="inp" style="width:auto"><option value="1">고1</option><option value="2">고2</option><option value="3">고3</option></select>
+<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">① 주요과목 탐구</b><button class="btn" onclick="genDesign('subject',1)">1학기용</button><button class="btn" onclick="genDesign('subject',2)">2학기용</button></span>
+<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">② 창체 설계</b><button class="btn" onclick="genDesign('changche',1)">1학기용</button><button class="btn" onclick="genDesign('changche',2)">2학기용</button></span>
+<span style="font-size:11px;color:var(--ink-mute)">고3은 1학기만 · 생성하면 코스웨어 초안이 자동 구성됩니다</span></div>
           <div id="design-courses"></div>
           <div id="design-priority-top"></div>
           <div id="design-body"></div>
@@ -7427,13 +7430,53 @@ function _pickElectives(tg,sem,preset){
     ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
   });
 }
-async function genDesign(phase){
+/* 설계 항목 → 코스웨어 초안 자동 구성 (학기·종류별 1코스) */
+async function _designToCourse(s,tg,sem,phase){
+  var semNo=sem.charAt(2), isCh=(phase==='changche');
+  var title='고'+tg+' '+semNo+'학기 '+(isCh?'창체':'교과')+' 징검다리';
+  var track=(window._designTrack==='goip')?'goip':'dae';
+  var cr=await sb.from('courses').select('id,status').eq('student_id',s.id).eq('track',track).eq('title',title).limit(1);
+  var c=cr.data&&cr.data[0];
+  if(c&&c.status==='active') return ' · 이미 학생에게 전송된 코스라 코스웨어는 그대로 둠';
+  if(!c){
+    var acid=window._acadId; if(!acid){ var a=await sb.from('academies').select('id').limit(1); acid=a.data&&a.data[0]&&a.data[0].id; window._acadId=acid; }
+    var ins=await sb.from('courses').insert({academy_id:acid,student_id:s.id,title:title,track:track,course_type:isCh?'changche':'subject',status:'draft',created_by:window._myUid||null}).select('id').single();
+    if(ins.error)throw ins.error; c=ins.data;
+  }
+  var ir=await sb.from('design_items').select('subject,area,title,goal,detail,outline,seq').eq('student_id',s.id).eq('sem',sem).order('seq',{ascending:true});
+  var items=(ir.data||[]).filter(function(x){ return isCh?_isChItem(x):!_isChItem(x); });
+  if(!items.length)return '';
+  await sb.from('course_lessons').delete().eq('course_id',c.id);
+  var rows=items.map(function(x,i){ var nm=isCh?(x.area||x.subject||'창체'):(x.subject||''); return {course_id:c.id,order_no:i+1,title:nm+(x.title?(' · '+x.title):''),subject:nm,goal:x.goal||null,guide:x.detail||null,outline:x.outline||null,min_chars:300}; });
+  var lr=await sb.from('course_lessons').insert(rows); if(lr.error)throw lr.error;
+  try{ if(typeof cbList==='function'&&document.getElementById('cwb-sr'))cbList(); }catch(e){}
+  return ' · 코스웨어 초안 '+rows.length+'차시 자동 구성';
+}
+async function designSendCourses(){
+  var s=window._activeStudent; if(!s||!sb)return;
+  var g=parseInt((document.getElementById('design-grade')||{}).value||window._designGrade||'1',10);
+  var track=(window._designTrack==='goip')?'goip':'dae';
+  var r=await sb.from('courses').select('id,title').eq('student_id',s.id).eq('track',track).eq('status','draft').like('title','고'+g+' %');
+  var rows=r.data||[];
+  if(!rows.length){ alert('고'+g+' 전송할 초안 코스가 없습니다. 먼저 설계를 생성하세요.'); return; }
+  if(!confirm('고'+g+' 코스 '+rows.length+'개를 학생에게 전송할까요?\n\n'+rows.map(function(x){return '· '+x.title;}).join('\n')+'\n\n전송하면 학생 화면에 나타납니다.'))return;
+  var u=await sb.from('courses').update({status:'active',updated_at:new Date().toISOString()}).in('id',rows.map(function(x){return x.id;}));
+  if(u.error){ alert('전송 실패: '+u.error.message); return; }
+  if(window.toast)toast('학생에게 전송되었습니다',true);
+  try{ cbList(); }catch(e){}
+}
+window.designSendCourses=designSendCourses;
+async function genDesign(phase,semNo0){
   phase=phase||'subject';
   if((window._designTrack||'dae')==='goip'){ return genGDesignItems(phase); }
   const body=document.getElementById('design-body');
   const s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
   var tg=await _pickDesignGrade(s,phase); if(!tg)return;
-  var sem=await _designNextSem(s,tg,phase); if(!sem)return;
+  var sem;
+  if(semNo0){
+    if(tg===3&&semNo0!==1){ alert('고3은 3학년 1학기에 서사가 완결되어 1학기용만 생성합니다.'); return; }
+    sem=(tg===3)?'3-1':(tg+'-'+semNo0);
+  } else { sem=await _designNextSem(s,tg,phase); if(!sem)return; }
   var semNo=sem.charAt(2);
   // 이전 학기 항목 미승인 경고(서사 연결)
   try{
@@ -7497,13 +7540,14 @@ async function genDesign(phase){
     genStep('설계를 저장하는 중…');
     if(delIds.length) await sb.from('design_items').delete().in('id',delIds);
     await sb.from('design_items').insert(todo);
+    var cwMsg=''; try{ cwMsg=await _designToCourse(s,tg,sem,phase); }catch(e){ cwMsg=' · 코스 자동구성 실패('+(e.message||e)+')'; }
     try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design_career',payload:{career:curCareer,sem:sem,at:new Date().toISOString()}}); }catch(e){}
     if(o.narrative){ try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{narrative:o.narrative,priority:o.priority||'',sem:sem}}); }catch(e){} }
     await logDesignGen(s,'dae',phase);
     showGen(false);
     renderDesign(); if(window.renderTopics)renderTopics();
     var miss=(o.missing||[]); 
-    if(window.toast)toast('고'+tg+' '+semNo+'학기 '+todo.length+'개 설계 완료'+(miss.length?' · 누락 '+miss.join(', ')+' (다시 생성하면 보충)':'')+(sem==='3-1'?' · 서사 완결(진로 목적지 확정)':''),true);
+    if(window.toast)toast('고'+tg+' '+semNo+'학기 '+todo.length+'개 설계 완료'+(miss.length?' · 누락 '+miss.join(', ')+' (다시 생성하면 보충)':'')+(sem==='3-1'?' · 서사 완결(진로 목적지 확정)':'')+cwMsg,true);
   }catch(e){ showGen(false); if(body)body.innerHTML='<div style="color:var(--risk);padding:20px">생성 실패: '+esc(e.message||e)+'</div>'; else alert('생성 실패: '+(e.message||e)); }
 }
 window._designTrack=window._designTrack||'dae';
@@ -8025,11 +8069,10 @@ renderDesign=async function(){
     var body=document.getElementById('design-body'); if(!body||document.getElementById('design-tools'))return;
     var cur=((window._activeStudent&&window._designGradeFor===window._activeStudent.id)&&window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(window._activeStudent&&window._activeStudent.grade):((window._activeStudent&&window._activeStudent.grade)||''))||'').replace(/[^0-9]/g,'').charAt(0)||'1';
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
-    h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
-      +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
-      
+    h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">'
       +'<button class="btn" onclick="designNarrativeCheck()">서사 점검</button>'
-      +'<button class="btn" onclick="designPublishCourseware()">코스웨어로 전달(초안)</button></div><div id="design-narr" style="margin-top:10px"></div>';
+      +'<button class="btn" onclick="designSendCourses()">📨 이 학년 코스 학생에게 전송</button></div><div id="design-narr" style="margin-top:10px"></div>';
+    var _gs=document.getElementById('design-grade'); if(_gs&&_gs.value!==cur&&!window._designGradeSetByUser){ _gs.value=cur; }
     body.insertBefore(h,body.firstChild);
   }catch(e){}
 };
