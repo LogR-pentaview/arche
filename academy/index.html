@@ -1909,7 +1909,7 @@ const ADMIN=(function(){
       var ov=x.overridden?'<span style="font-size:10px;color:#1b64da;background:#e8f3ff;border:1px solid #3182f6;border-radius:10px;padding:1px 8px;margin-left:6px">사유입력 진행됨</span>':'<span style="font-size:10px;color:#fff;background:var(--risk);border-radius:10px;padding:1px 8px;margin-left:6px">차단됨</span>';
       return '<div class="card" style="margin-bottom:8px;padding:12px 14px">'
         +'<div><b style="color:var(--ink)">'+esc(x.student||'-')+'</b> <span style="font-size:11px;color:var(--ink-mute)">'+esc(x.academy||'-')+' ('+esc(x.code||'-')+') · '+esc(x.track||'')+'</span>'+ov+'</div>'
-        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((function(v,a,b){try{var t=new Date(v);if(isNaN(t))throw 0;return t.toLocaleString('sv-SE',{timeZone:'Asia/Seoul'}).slice(a,b);}catch(e){return String(v||'').replace('T',' ').slice(a,b);}})(x.last_verified_at,0,16))+'</div>'
+        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((x.last_verified_at||'').slice(0,16).replace('T',' '))+'</div>'
         +(x.note?'<div style="font-size:11px;color:var(--ink-mute);margin-top:4px">사유: '+esc(x.note)+'</div>':'')
         +'</div>';
     }).join('');
@@ -6718,11 +6718,18 @@ window.ArcAuto=(function(){
 
   /* --- 면접 답변 (goip_interviews.answers.__draft) --- */
   async function givSave(){
-    var rec=window._gIvCur; if(!rec||!window.sb) return false;
+    var rec=window.givRec?window.givRec():window._gIvCur; if(!rec||!window.sb) return false;
+    var st=rec.status||'draft'; if(st==='draft') return false;
     var d={}; document.querySelectorAll('textarea[id^="giv-a-"]').forEach(function(t){ var k=t.id.slice(6); if(t.value.trim()) d[k]=t.value; });
     var ans=Object.assign({},rec.answers||{});
-    if(Object.keys(d).length) ans.__draft=d; else delete ans.__draft;
-    var r=await sb.from('goip_interviews').update({answers:ans}).eq('id',rec.id).in('status',['sent','commented']).select('id');
+    if(st==='sent'||st==='commented'){
+      if(Object.keys(d).length) ans.__draft=d; else delete ans.__draft;
+    } else {
+      var now=new Date().toISOString();
+      Object.keys(d).forEach(function(k){ var v=d[k].trim(); var prev=ans[k]&&ans[k].text; if(prev!==v) ans[k]={text:v,updated_at:now}; });
+      delete ans.__draft;
+    }
+    var r=await sb.from('goip_interviews').update({answers:ans}).eq('id',rec.id).in('status',['sent','commented','answered','done']).select('id');
     if(r.error) throw r.error;
     if(!r.data||!r.data.length) return false;
     rec.answers=ans; return true;
@@ -6776,7 +6783,7 @@ window.ArcAuto=(function(){
   document.addEventListener('input',function(e){
     var t=e.target; if(!t||t.tagName!=='TEXTAREA') return;
     var id=t.id||'';
-    if(id.indexOf('giv-a-')===0){ var rec=window._gIvCur; if(rec) queue('giv:'+rec.id,givSave,Array.prototype.map.call(document.querySelectorAll('textarea[id^="giv-a-"]'),function(x){return [x.id,x.value];})); }
+    if(id.indexOf('giv-a-')===0){ var rec=window.givRec?window.givRec():window._gIvCur; if(rec) queue('giv:'+rec.id,givSave,Array.prototype.map.call(document.querySelectorAll('textarea[id^="giv-a-"]'),function(x){return [x.id,x.value];})); }
     else if(id.indexOf('ges-draft-')===0){ var gid=id.slice(10); queue('ges:'+gid,function(){return gesSave(gid);},t.value); }
     else if(t.classList&&t.classList.contains('iv-a')){
       var box=t.closest('#iv-intake-goip,#iv-intake-dae'); if(!box) return;
@@ -6797,14 +6804,14 @@ window.ArcAuto=(function(){
     });
     var gv=root.querySelectorAll('textarea[id^="giv-a-"]');
     if(gv.length){
-      var rec=window._gIvCur, L2=rec&&lsGet('giv:'+rec.id), hit=false;
+      var rec=window.givRec?window.givRec():window._gIvCur, L2=rec&&lsGet('giv:'+rec.id), hit=false;
       gv.forEach(function(t){ if(t.getAttribute('data-arc')) return; t.setAttribute('data-arc','1');
         if(L2&&Array.isArray(L2.v)) L2.v.forEach(function(p){ if(p[0]===t.id&&p[1]&&p[1]!==t.value){ t.value=p[1]; hit=true; } }); });
       if(hit){ queue('giv:'+rec.id,givSave); ui('info','저장 못 한 답변을 복구했어요'); }
     }
   }
   new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if(n.nodeType===1) recover(n.parentNode||n); }); }); }).observe(document.documentElement,{childList:true,subtree:true});
-  return {queue:queue,flush:flushAll,ui:ui};
+  return {queue:queue,flush:flushAll,ui:ui,saveGiv:givSave};
 })();
 
 window.renderIVIntake=function(track){
@@ -9699,7 +9706,7 @@ async function bcMyName(){
   window._myDisplayName=n||null; return window._myDisplayName;
 }
 async function bcLoadStudents(){
-  var q=sb.from('students').select('id,name,school,grade,class_id,admission_track').eq('academy_id',window._acadId).order('name');
+  var q=sb.from('students').select('id,name,school,grade,class_id,admission_track,career,target_univ,target_school').eq('academy_id',window._acadId).order('name');
   var f=await studentScopeFilter(); if(f) q=q.or(f);
   var r=await q; return r.data||[];
 }
@@ -9740,7 +9747,7 @@ function bcDraw(){
     form='<div style="font-weight:700;margin-bottom:4px">재원생 상담 기록</div><div style="font-size:11.5px;color:var(--ink-mute);margin-bottom:12px;line-height:1.5">'+(bcCanMgr()?'전체 재원생':'내 담당 학생')+' 중에서 선택합니다. 저장하면 해당 학생의 상담내역(재원생 상담)에 쌓입니다.</div>'
       +'<input id="bc-sf" oninput="bcFillPicker()" placeholder="학생 이름·학교 검색" style="'+BC_IN+'">'
       +'<select id="bc-stu" size="6" onchange="bcPrev()" style="'+BC_IN+';height:auto"></select>'
-      +'<div id="bc-prev" style="font-size:11.5px;color:var(--ink-mute);margin-bottom:9px"></div>'
+      +'<div id="bc-prev" style="font-size:12px;color:var(--ink-mute);margin-bottom:9px"></div>'
       +'<div style="display:flex;gap:8px;margin-bottom:9px">'+kind+'</div>'
       +'<input id="bc-c" placeholder="희망 진로·관심 분야 (변경 시)" style="'+BC_IN+'"><input id="bc-t" placeholder="목표 대학/학교·학과" style="'+BC_IN+'">'
       +'<textarea id="bc-a" rows="2" placeholder="활동·현황 (선택)" style="'+BC_IN+';resize:vertical"></textarea><textarea id="bc-m" rows="4" placeholder="상담 내용 메모 *" style="'+BC_IN+';resize:vertical"></textarea>'
@@ -9762,10 +9769,31 @@ function bcFillPicker(){
   var arr=window._bc.students.filter(function(s){ return !q||String(s.name||'').toLowerCase().indexOf(q)>=0||String(s.school||'').toLowerCase().indexOf(q)>=0; });
   sel.innerHTML=arr.map(function(s){ return '<option value="'+s.id+'"'+(s.id===cur?' selected':'')+'>'+esc(s.name||'-')+' · '+esc(s.grade||'')+(s.school?' · '+esc(s.school):'')+'</option>'; }).join('')||'<option value="" disabled>'+(window._bc.students.length?'검색 결과 없음':'담당 학생이 없습니다')+'</option>';
 }
-async function bcPrev(){
+async function bcPrev(force){
   var sid=(document.getElementById('bc-stu')||{}).value, box=document.getElementById('bc-prev'); if(!box||!sid){ if(box)box.textContent=''; return; }
-  var r=await sb.from('consultations').select('kind,consult_type,memo,created_at').eq('student_id',sid).order('created_at',{ascending:false}).limit(2);
-  var d=r.data||[]; box.innerHTML=d.length?('이전 상담: '+d.map(function(x){ return esc((x.created_at||'').slice(5,10))+' '+((x.consult_type==='admission')?'입학':'재원생')+' — '+esc(String(x.memo||'').slice(0,40)); }).join(' / ')):'이전 상담 기록이 없습니다.';
+  box.textContent='불러오는 중…';
+  var r=await sb.from('consultations').select('kind,consult_type,career,target_univ,target_major,activities,memo,created_at,author_name').eq('student_id',sid).order('created_at',{ascending:false}).limit(3);
+  if((document.getElementById('bc-stu')||{}).value!==sid) return;
+  var d=r.data||[], last=d[0]||{};
+  var st=(window._bc.students||[]).filter(function(x){return x.id===sid;})[0]||{};
+  var changed=force===true||box.getAttribute('data-sid')!==sid; box.setAttribute('data-sid',sid);
+  if(changed){
+    var setv=function(id,v){ var e=document.getElementById(id); if(e) e.value=v||''; };
+    setv('bc-c',last.career||st.career||'');
+    setv('bc-t',[last.target_univ,last.target_major].filter(Boolean).join(' ')||st.target_univ||st.target_school||'');
+    setv('bc-a',last.activities||'');
+  }
+  var kd=function(x){ try{ return new Date(x).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}); }catch(e){ return String(x||'').slice(0,10); } };
+  var row=function(l,v){ return v?'<div style="margin-top:3px"><span style="color:var(--ink-mute)">'+l+'</span> <span style="color:var(--ink-dim)">'+esc(v)+'</span></div>':''; };
+  box.innerHTML=d.length?('<div style="font-weight:700;color:var(--ink);margin-bottom:6px">이전 상담 기록 <span style="font-weight:400;color:var(--ink-mute)">· 최근 '+d.length+'건 · 진로·목표·활동은 아래 칸에 미리 채워 두었습니다 (필요하면 수정)</span></div>'
+    +d.map(function(x){ var adm=(x.consult_type==='admission');
+      return '<div style="border:1px solid var(--line-soft);border-radius:9px;padding:9px 11px;margin-bottom:7px;background:var(--panel-2)"><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><b style="font-size:12.5px;color:var(--ink)">'+esc(kd(x.created_at))+'</b>'
+        +'<span style="font-size:10px;font-weight:800;border-radius:20px;padding:2px 8px;'+(adm?'color:#b45309;background:#fff6e8':'color:#1b64da;background:#eaf1ff')+'">'+(adm?'🆕 입학':'🎓 재원생')+'</span>'
+        +'<span style="font-size:10px;font-weight:800;border-radius:20px;padding:2px 8px;'+(x.kind==='parent'?'color:#7b5fef;background:#f0edff':'color:#137a44;background:#eafaf0')+'">'+(x.kind==='parent'?'학부모':'학생')+'</span>'
+        +(x.author_name?'<span style="font-size:11px;color:var(--ink-mute)">'+esc(x.author_name)+'</span>':'')+'</div>'
+        +row('진로·관심',x.career)+row('목표 대학·학과',[x.target_univ,x.target_major].filter(Boolean).join(' '))+row('활동·현황',x.activities)
+        +(x.memo?'<div style="margin-top:5px;max-height:150px;overflow:auto;white-space:pre-wrap;line-height:1.6;color:var(--ink-dim)">'+esc(x.memo)+'</div>':'')+'</div>'; }).join('')
+  ):'이전 상담 기록이 없습니다.';
 }
 function bcRecs(){ var f=window._bc.filter; return window._bc.recent.filter(function(c){ return f==='all'||(c.consult_type||'enrolled')===f; }); }
 function bcDrawRecent(){
@@ -9837,7 +9865,7 @@ async function bcSaveEnrolled(){
   var r=await bcInsertConsult({student_id:sid,kind:bcV('bc-k')||'student',consult_type:'enrolled',career:bcV('bc-c')||null,target_univ:bcV('bc-t')||null,activities:bcV('bc-a')||null,memo:memo});
   if(r.error){ m.style.color='var(--risk)'; m.textContent='저장 실패: '+r.error.message; return; }
   ['bc-c','bc-t','bc-a','bc-m'].forEach(function(i){ var e=document.getElementById(i); if(e)e.value=''; });
-  await bcLoadRecent(); bcDrawRecent(); bcPrev();
+  await bcLoadRecent(); bcDrawRecent(); bcPrev(true);
   m.style.color='var(--safe)'; m.textContent='✓ 재원생 상담이 저장되었습니다.';
 }
 async function bcConvert(id){
@@ -10816,10 +10844,12 @@ function gIvTabs(all,view,cur){
   });
   if(pend)h+='<span style="font-size:11.5px;color:var(--ink-mute)">다음 차수 문항을 선생님이 준비 중입니다</span>';
   h+='<span style="font-size:11.5px;color:var(--ink-mute);margin-left:auto">누적 '+all.length+'차 · 학생 답변 '+totAns+'개 보존</span></div>';
-  if(view.id!==cur.id)h+='<div style="font-size:12px;color:var(--ink-mute);margin:-4px 0 10px">📚 지난 차수 기록입니다 (읽기 전용). 진행 중인 문항은 <b>'+(all.indexOf(cur)+1)+'차</b> 탭에서 확인하세요.</div>';
+  if(view.id!==cur.id)h+='<div style="font-size:12px;color:var(--ink-mute);margin:-4px 0 10px">📚 지난 차수 기록입니다.'+(window._role==='stu'?' 답변을 입력·수정할 수 있고 자동 저장됩니다.':' (읽기 전용)')+' 진행 중인 문항은 <b>'+(all.indexOf(cur)+1)+'차</b> 탭에서 확인하세요.</div>';
   return h;
 }
-window.gIvView=function(id){ window._gIvView=id; gIvPaint(); };
+window.givRec=function(){ var all=window._gIvAll||[]; for(var i=0;i<all.length;i++){ if(all[i].id===window._gIvView) return all[i]; } return window._gIvCur; };
+window.gIvView=function(id){ try{ if(window.ArcAuto)ArcAuto.flush(); }catch(e){} window._gIvView=id; gIvPaint(); };
+window.gIvSaveNow=async function(){ var m=document.getElementById('giv-flow-msg'); try{ var ok=await ArcAuto.saveGiv(); if(m){ m.style.color=ok?'var(--safe)':'var(--risk)'; m.textContent=ok?'✓ 저장되었습니다':'저장할 수 없는 상태입니다'; } }catch(e){ if(m){ m.style.color='var(--risk)'; m.textContent='저장 실패: '+(e.message||e); } } };
 var GIV_ST={draft:'작성 중 (전달 전)',sent:'학생 답변 대기',answered:'학생 답변 제출됨 — 코멘트 필요',commented:'학생 수정 대기',done:'완료'};
 var GIV_ST_STU={draft:'선생님 준비 중',sent:'답변을 작성해 제출하세요',answered:'제출 완료 — 선생님 확인 중',commented:'선생님 코멘트 도착 — 답변을 수정해 다시 제출하세요',done:'완료'};
 function gIvFlow(rec,ro){
@@ -10831,7 +10861,7 @@ function gIvFlow(rec,ro){
   var stColor=st==='done'?'var(--safe)':(st==='answered'?'var(--gold)':'var(--ink-dim)');
   h+='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">';
   h+='<span style="font-size:11px;font-weight:700;color:'+stColor+';border:1px solid currentColor;border-radius:12px;padding:2px 10px">'+esc(rec.school_name||'')+' · '+(((window._gIvAll||[]).indexOf(rec)+1)?givSetLabel(rec,(window._gIvAll||[]).indexOf(rec))+' · ':'')+esc(ro?'지난 기록 ('+(GIV_ST_SHORT[st]||st)+')':stLabel)+((rec.round||1)>1?' · 코멘트 '+((rec.round||1)-1)+'회':'')+'</span>';
-  if(ro){ /* 지난 차수는 읽기 전용 — 버튼 없음 */ }
+  if(ro&&!isStu){ /* 지난 차수: 컨설턴트는 읽기 전용 */ }
   else if(!isStu){
     if(st==='draft')h+='<button class="btn" style="font-size:12px;padding:6px 14px" onclick="gIvSend()">학생에게 전달</button><button class="btn ghost" style="font-size:12px;padding:6px 14px" onclick="gIvDelete()">삭제</button>';
     if(st==='answered')h+='<button class="btn" style="font-size:12px;padding:6px 14px" onclick="gIvSendComments()">코멘트 학생에게 전달</button>';
@@ -10839,10 +10869,11 @@ function gIvFlow(rec,ro){
     if(st==='done')h+='<span style="font-size:12px;color:var(--ink-mute)">위에서 학교 선택 후 새 문항을 생성할 수 있습니다.</span>';
   } else {
     if(st==='sent'||st==='commented')h+='<button class="btn" style="font-size:12px;padding:6px 14px" onclick="gIvSubmitAnswers()">'+(st==='commented'?'수정 답변 제출':'답변 제출')+'</button>';
+    else if(st!=='draft')h+='<button class="btn" style="font-size:12px;padding:6px 14px" onclick="gIvSaveNow()">답변 저장</button><span style="font-size:11.5px;color:var(--ink-mute)">답변을 수정하면 자동 저장됩니다</span>';
   }
   h+='<span id="giv-flow-msg" style="font-size:12px;color:var(--ink-mute)"></span></div>';
   if(o.format_summary)h+='<div class="card" style="margin-bottom:12px;border-left:3px solid var(--gold)"><div style="font-size:12px;color:var(--gold);font-weight:700;margin-bottom:6px">'+esc(rec.school_name||'')+' 면접 형태</div><div style="font-size:13px;color:var(--ink-dim);line-height:1.65">'+esc(o.format_summary)+'</div></div>';
-  var canAnswer=!ro&&isStu&&(st==='sent'||st==='commented');
+  var canAnswer=isStu&&st!=='draft';
   var canComment=!ro&&!isStu&&st==='answered';
   (o.sections||[]).forEach(function(sec,si){
     h+='<div style="font-size:13.5px;font-weight:800;color:var(--ink);margin:16px 0 8px">'+esc(sec.label||'')+'</div>';
@@ -10883,7 +10914,7 @@ async function gIvSend(){
   renderGInterview();
 }
 async function gIvSubmitAnswers(){
-  var rec=window._gIvCur; if(!rec)return;
+  var rec=window.givRec?window.givRec():window._gIvCur; if(!rec)return;
   var o=rec.result||{},ans=Object.assign({},rec.answers||{}); delete ans.__draft;
   var empty=0,total=0;
   (o.sections||[]).forEach(function(sec,si){(sec.items||[]).forEach(function(q,qi){
@@ -11971,7 +12002,7 @@ async function notifTogglePanel(){
     var h='<div class="np-head">알림'+(rows.some(function(x){return !x.read;})?'<button class="np-all" onclick="notifMarkAll(event)">모두 읽음</button>':'')+'</div>';
     if(!rows.length)h+='<div class="np-empty">알림이 없습니다.</div>';
     rows.forEach(function(x){
-      var d=(function(v,a,b){try{var t=new Date(v);if(isNaN(t))throw 0;return t.toLocaleString('sv-SE',{timeZone:'Asia/Seoul'}).slice(a,b);}catch(e){return String(v||'').replace('T',' ').slice(a,b);}})(x.created_at,5,16);
+      var d=String(x.created_at||'').replace('T',' ').slice(5,16);
       h+='<div class="np-item'+(x.read?'':' unread')+'" onclick="notifClick(\''+x.id+'\',\''+esc(x.view||'')+'\')">'
         +'<div class="ni">'+(ICO[x.kind]||'🔔')+'</div><div style="flex:1;min-width:0">'
         +'<div class="nt">'+esc(x.title||'')+'</div>'
