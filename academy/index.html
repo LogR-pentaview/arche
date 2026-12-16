@@ -1432,12 +1432,8 @@
         <div id="cwb-sr" style="margin-top:16px"></div>
         <div id="design-section" style="margin-top:28px">
           <div style="font-weight:800;font-size:16px;margin-bottom:4px">학년별 설계 (고1 관심 → 고2 탐구 → 고3 차별화)</div>
-          <div class="note" style="margin-bottom:10px">학기 버튼을 누르면 설계가 생성되고 코스웨어 초안이 자동으로 만들어집니다. 검토 후 ‘학생에게 전송’만 누르세요. 이전 학기 결과를 이어받습니다.</div>
-          <div id="design-actions" style="display:flex;gap:10px 14px;margin:8px 0 16px;flex-wrap:wrap;align-items:center"><b style="font-size:12px">대상 학년</b><select id="design-grade" class="inp" style="width:auto"><option value="1">고1</option><option value="2">고2</option><option value="3">고3</option></select>
-<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">① 주요과목 탐구</b><button class="btn" onclick="genDesign('subject',1)">1학기용</button><button class="btn" onclick="genDesign('subject',2)">2학기용</button></span>
-<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">② 창체 설계</b><button class="btn" onclick="genDesign('changche',1)">1학기용</button><button class="btn" onclick="genDesign('changche',2)">2학기용</button></span>
-<button class="btn" onclick="designFromConsult()" title="학생 상담 기록의 최근 입시 상담(진로·목표대학·활동)을 서사의 출발점으로 삼아 설계를 생성합니다">🧭 입학상담 내용으로 생성</button><button class="btn" onclick="designPriorEdit()" title="고2·고3 중간 합류 학생: 이전에 한 활동을 요약해 넣으면 그 활동에 이어지는 서사로 생성됩니다">📝 기존 활동 입력(중간 합류)</button><span id="design-prior-st" style="font-size:11px;color:var(--ink-mute)"></span>
-<span style="font-size:11px;color:var(--ink-mute)">고3은 1학기만 · 생성하면 코스웨어 초안이 자동 구성됩니다</span></div>
+          <div class="note" style="margin-bottom:10px">선택한 학생의 과세특·창체 설계입니다. 한 번에 한 학년씩 생성하며, 이전 학년 결과를 이어받습니다.</div>
+          <div id="design-actions" style="display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap"><button class="btn" onclick="genDesign('subject')">① 주요과목 탐구 설계 생성</button><button class="btn" onclick="genDesign('changche')">② 창체 설계 생성</button></div>
           <div id="design-courses"></div>
           <div id="design-priority-top"></div>
           <div id="design-body"></div>
@@ -1913,7 +1909,7 @@ const ADMIN=(function(){
       var ov=x.overridden?'<span style="font-size:10px;color:#1b64da;background:#e8f3ff;border:1px solid #3182f6;border-radius:10px;padding:1px 8px;margin-left:6px">사유입력 진행됨</span>':'<span style="font-size:10px;color:#fff;background:var(--risk);border-radius:10px;padding:1px 8px;margin-left:6px">차단됨</span>';
       return '<div class="card" style="margin-bottom:8px;padding:12px 14px">'
         +'<div><b style="color:var(--ink)">'+esc(x.student||'-')+'</b> <span style="font-size:11px;color:var(--ink-mute)">'+esc(x.academy||'-')+' ('+esc(x.code||'-')+') · '+esc(x.track||'')+'</span>'+ov+'</div>'
-        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((x.last_verified_at||'').slice(0,16).replace('T',' '))+'</div>'
+        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((function(v,a,b){try{var t=new Date(v);if(isNaN(t))throw 0;return t.toLocaleString('sv-SE',{timeZone:'Asia/Seoul'}).slice(a,b);}catch(e){return String(v||'').replace('T',' ').slice(a,b);}})(x.last_verified_at,0,16))+'</div>'
         +(x.note?'<div style="font-size:11px;color:var(--ink-mute);margin-top:4px">사유: '+esc(x.note)+'</div>':'')
         +'</div>';
     }).join('');
@@ -2352,10 +2348,9 @@ window.ADMIN=ADMIN;
 <script src="/shared/arche_penta_app.js?v=14"></script>
 <script src="/shared/arche_live_report.js?v=1"></script>
 <script src="/shared/arche_attendance.js?v=1"></script>
-<script src="/shared/arche_studyplan.js?v=5"></script>
+<script src="/shared/arche_studyplan.js?v=4"></script>
 <script src="/shared/arche_selfstudy_cam.js?v=1"></script>
-<script src="/shared/arche_meal_img.js?v=1"></script>
-<script src="/shared/arche_selfstudy.js?v=15"></script>
+<script src="/shared/arche_selfstudy.js?v=8"></script>
 <script src="/shared/arche_parent_hub.js?v=4"></script>
 <script src="/shared/arche_school_parent.js?v=1"></script>
 <script src="/shared/arche_entitlements.js"></script>
@@ -7380,218 +7375,58 @@ async function otherStudentTopics(s,track){
   }catch(e){ return ''; }
 }
 window._designTrack=window._designTrack||'dae';
-/* ===== 학생부 디자인 · 학기 단위 순차 생성 (고1: 학기별 6과목 / 고2·3: 일반선택 + 진로·융합선택 선택 / 서사는 3-1 차별화 진로 목적지로 완결) ===== */
-var _G1_SEM={'1':['공통국어1','공통수학1','공통영어1','통합과학1','통합사회1','한국사1'],'2':['공통국어2','공통수학2','공통영어2','통합과학2','통합사회2','한국사2']};
-var _ELEC={
- '국어':{g:['화법과 언어','독서와 작문','문학'],c:['주제 탐구 독서','문학과 영상','직무 의사소통'],f:['독서 토론과 글쓰기','매체 의사소통','언어생활 탐구']},
- '수학':{g:['대수','미적분Ⅰ','확률과 통계'],c:['미적분Ⅱ','기하','경제 수학','인공지능 수학','직무 수학'],f:['수학과 문화','실용 통계','수학과제 탐구']},
- '영어':{g:['영어Ⅰ','영어Ⅱ','영어 독해와 작문'],c:['영어 발표와 토론','심화 영어','심화 영어 독해와 작문','직무 영어'],f:['영미 문학 읽기','영어와 매체','세계 문화와 영어']},
- '사회':{g:['세계시민과 지리','세계사','사회와 문화','현대사회와 윤리'],c:['한국지리 탐구','도시의 미래 탐구','동아시아 역사 기행','정치','법과 사회','경제','윤리와 사상','인문학과 윤리','국제 관계의 이해'],f:['여행지리','역사로 탐구하는 현대 세계','사회문제 탐구','금융과 경제생활','윤리문제 탐구','기후변화와 지속가능한 세계']},
- '과학':{g:['물리학','화학','생명과학','지구과학'],c:['역학과 에너지','전자기와 양자','물질과 에너지','화학 반응의 세계','세포와 물질대사','생물의 유전','지구시스템과학','행성우주과학'],f:['과학의 역사와 문화','기후변화와 환경생태','융합과학 탐구','과학과제 연구']}
-};
-var _DESIGN_MAXC=10;
-function _designSems(tg){ return tg===3?['3-1']:[tg+'-1',tg+'-2']; }
-function _isChItem(x){ return ['자율','진로','동아리','봉사'].indexOf(x.area)>=0; }
-async function _designNextSem(s,tg,phase){
-  var r=await sb.from('design_items').select('sem,area,subject').eq('student_id',s.id);
-  var rows=(r.data||[]).filter(function(x){ return String(x.sem||'').charAt(0)===String(tg); });
-  var sems=_designSems(tg), exp=(phase==='changche')?4:(tg===1?6:1);
-  for(var i=0;i<sems.length;i++){
-    var n=rows.filter(function(x){ return x.sem===sems[i]&&(phase==='changche'?_isChItem(x):!_isChItem(x)); }).length;
-    if(n<exp) return sems[i];
-  }
-  var lab=(phase==='changche'?'창체 ':'주요과목 ');
-  if(sems.length===1){ return confirm('고'+tg+' '+lab+'설계(3학년 1학기)가 이미 있습니다.\n아직 전달·승인되지 않은 항목을 다시 생성할까요?')?sems[0]:null; }
-  if(confirm('고'+tg+' '+lab+'1·2학기 설계가 모두 있습니다.\n[확인] 1학기 다시 생성 / [취소] 2학기 다시 생성')) return sems[0];
-  return confirm('2학기 설계를 다시 생성할까요? (미전달·미승인 항목만 교체됩니다)')?sems[1]:null;
-}
-async function _saveSemCourses(s,sem,arr){
-  try{ var prev=await _latestMetric(s.id,'course_confirmed'); var by=Object.assign({},(prev&&prev.byGrade)||{}); by[sem]=arr;
-    await sb.from('student_metrics').insert({student_id:s.id,metric_type:'course_confirmed',payload:{byGrade:by}}); }catch(e){}
-}
-async function _semPreset(s,tg,sem){
-  try{ var p=await _latestMetric(s.id,'course_confirmed'); var a=p&&p.byGrade&&p.byGrade[sem]; if(Array.isArray(a)&&a.length)return a; }catch(e){}
-  try{ var nm=await _latestMetric(s.id,'naesin'); var t=[]; ((nm&&nm.courses)||[]).forEach(function(c){ if(c.sem===sem&&c.subject&&t.indexOf(c.subject)<0)t.push(c.subject); }); if(t.length)return t; }catch(e){}
-  var d=[]; Object.keys(_ELEC).forEach(function(k){ _ELEC[k].g.slice(0,2).forEach(function(x){d.push(x);}); }); return d;
-}
-function _pickElectives(tg,sem,preset){
-  return new Promise(function(resolve){
-    var old=document.getElementById('design-elec-ov'); if(old)old.remove();
-    var ov=document.createElement('div'); ov.id='design-elec-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px';
-    function grp(lab,arr){ return '<div style="margin-top:6px"><span style="font-size:11px;color:var(--ink-mute);font-weight:700">'+lab+'</span><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px">'+arr.map(function(n){ return '<label style="font-size:12.5px;white-space:nowrap"><input type="checkbox" class="de-ck" value="'+esc(n)+'"'+(preset.indexOf(n)>=0?' checked':'')+'> '+esc(n)+'</label>'; }).join('')+'</div></div>'; }
-    var h='<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;max-width:780px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px">'
-      +'<div style="font-size:16px;font-weight:800">고'+tg+' '+sem.charAt(2)+'학기 · 설계할 과목 선택</div>'
-      +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">일반선택은 주요과목으로 기본 제시됩니다. 이 학기에 학생이 실제 이수하는 과목만 체크하고, 진로선택·융합선택은 필요한 과목을 추가로 선택하세요. 체크한 과목마다 탐구 1개가 만들어집니다(최대 '+_DESIGN_MAXC+'과목).</div>';
-    Object.keys(_ELEC).forEach(function(k){ var e=_ELEC[k]; h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">'+k+'</b>'+grp('일반선택 (주요과목)',e.g)+grp('진로선택',e.c)+grp('융합선택',e.f)+'</div>'; });
-    h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid var(--line,#eee);padding-top:10px"><span id="de-cnt" style="font-size:12.5px;flex:1"></span><button class="btn" id="de-cancel">취소</button><button class="btn" id="de-ok" style="font-weight:800">이 과목으로 생성</button></div></div>';
-    ov.innerHTML=h; document.body.appendChild(ov);
-    function upd(){ var n=ov.querySelectorAll('.de-ck:checked').length; var c=ov.querySelector('#de-cnt'); c.textContent='선택 '+n+'과목'+(n>_DESIGN_MAXC?' · 최대 '+_DESIGN_MAXC+'과목까지 가능합니다':''); c.style.color=n>_DESIGN_MAXC?'var(--risk)':''; ov.querySelector('#de-ok').disabled=(n<1||n>_DESIGN_MAXC); }
-    ov.addEventListener('change',upd); upd();
-    ov.querySelector('#de-cancel').onclick=function(){ ov.remove(); resolve(null); };
-    ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
-  });
-}
-/* 입시 상담 내용 → 서사 출발점으로 연결 */
-async function designFromConsult(){
-  var s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
-  var c=await _latestMetric(s.id,'admission_consult');
-  if(!c){ alert('이 학생의 입시 상담 기록이 없습니다.\n[학생 상담 기록]에서 상담 목적을 \'입시 상담\'으로 저장하면 연결됩니다.'); return; }
-  var ac=c.activities||{}, mk=c.mock||{};
-  var t='[입시 상담 ('+String(c.at||'').slice(0,10)+')] 진로 목표: '+(c.career||'-')+' / 목표 대학·학과: '+(c.target_univs||'-')+' / 희망 전형: '+((c.pathways||[]).join(', ')||'-')
-    +(c.overall?(' / 종합 내신 '+c.overall+'('+(c.system==='5'?'5등급제':'9등급제')+')'):'')
-    +'\n'+[['고1',ac.g1],['고2',ac.g2],['고3',ac.g3]].filter(function(x){return x[1];}).map(function(x){return x[0]+' 활동: '+x[1];}).join('\n');
-  if(!confirm('최근 입시 상담 내용을 서사의 출발점으로 반영합니다.\n\n· 진로: '+(c.career||'-')+'\n· 목표: '+(c.target_univs||'-')+'\n· 활동 입력: '+(ac.g1||ac.g2||ac.g3?'있음':'없음')+'\n\n기존 \'기존 활동 입력\' 내용은 이 내용으로 대체됩니다. 계속할까요?'))return;
-  try{
-    var r=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'prior_activities',payload:{text:t.slice(0,4000),at:new Date().toISOString(),from:'consult'}});
-    if(r.error)throw r.error;
-  }catch(e){ alert('반영 실패: '+(e.message||e)); return; }
-  _designPriorStatus(s);
-  if(confirm('반영했습니다. 이어서 주요과목 탐구 설계를 생성할까요?\n(학기는 아직 비어 있는 첫 학기로 자동 선택됩니다. 취소하면 반영만 하고, 이후 [1학기용]·[2학기용] 버튼을 쓰시면 됩니다.)')) genDesign('subject');
-}
-window.designFromConsult=designFromConsult;
-/* 중간 합류 학생: 기존 활동 요약 → 서사의 출발점 */
-async function designPriorEdit(){
-  var s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
-  var cur=await _latestMetric(s.id,'prior_activities'); var old=document.getElementById('design-prior-ov'); if(old)old.remove();
-  var ov=document.createElement('div'); ov.id='design-prior-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px';
-  ov.innerHTML='<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;max-width:720px;width:100%;padding:18px 20px">'
-   +'<div style="font-size:16px;font-weight:800">기존 활동 요약 (중간 합류)</div>'
-   +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">이 학생이 합류 전에 한 활동을 학년·학기별로 간단히 적어주세요. 이 내용을 서사의 출발점으로 삼아 이어지는 설계를 생성합니다. (교과 탐구·동아리·자율·진로·봉사·독서·대회 등, 한 줄씩)</div>'
-   +'<textarea id="design-prior-ta" rows="9" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:13px" placeholder="예)\n고1 1학기 수학: 로그 함수로 지진 규모 비교 탐구\n고1 동아리(역사탐구반): 일제강점기 도시 변화 조사 발표\n고2 1학기 진로활동: 문화재 보존 직업 인터뷰\n희망 진로가 중간에 건축 → 문화재보존으로 바뀜">'+esc((cur&&cur.text)||'')+'</textarea>'
-   +'<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><button class="btn" id="dp-cancel">닫기</button>'+(cur&&cur.text?'<button class="btn" id="dp-clear">삭제</button>':'')+'<button class="btn" id="dp-ok" style="font-weight:800">저장</button></div></div>';
-  document.body.appendChild(ov);
-  async function save(t){ try{ var r=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'prior_activities',payload:{text:t,at:new Date().toISOString()}}); if(r.error)throw r.error; ov.remove(); _designPriorStatus(s); if(window.toast)toast(t?'기존 활동 요약을 저장했습니다':'삭제했습니다',true); }catch(e){ alert('저장 실패: '+(e.message||e)); } }
-  ov.querySelector('#dp-cancel').onclick=function(){ov.remove();};
-  ov.querySelector('#dp-ok').onclick=function(){ var t=ov.querySelector('#design-prior-ta').value.trim(); if(!t){alert('내용을 입력하세요.');return;} save(t.slice(0,4000)); };
-  var c=ov.querySelector('#dp-clear'); if(c)c.onclick=function(){ if(confirm('기존 활동 요약을 삭제할까요?'))save(''); };
-}
-async function _designPriorStatus(s){ try{ var el=document.getElementById('design-prior-st'); if(!el)return; var c=await _latestMetric(s.id,'prior_activities'); el.textContent=(c&&c.text)?'✓ 기존 활동 입력됨':''; }catch(e){} }
-window.designPriorEdit=designPriorEdit;
-/* 설계 항목 → 코스웨어 초안 자동 구성 (학기·종류별 1코스) */
-async function _designToCourse(s,tg,sem,phase){
-  var semNo=sem.charAt(2), isCh=(phase==='changche');
-  var title='고'+tg+' '+semNo+'학기 '+(isCh?'창체':'교과')+' 징검다리';
-  var track=(window._designTrack==='goip')?'goip':'dae';
-  var cr=await sb.from('courses').select('id,status').eq('student_id',s.id).eq('track',track).eq('title',title).limit(1);
-  var c=cr.data&&cr.data[0];
-  if(c&&c.status==='active') return ' · 이미 학생에게 전송된 코스라 코스웨어는 그대로 둠';
-  if(!c){
-    var acid=window._acadId; if(!acid){ var a=await sb.from('academies').select('id').limit(1); acid=a.data&&a.data[0]&&a.data[0].id; window._acadId=acid; }
-    var ins=await sb.from('courses').insert({academy_id:acid,student_id:s.id,title:title,track:track,course_type:isCh?'changche':'subject',status:'draft',created_by:window._myUid||null}).select('id').single();
-    if(ins.error)throw ins.error; c=ins.data;
-  }
-  var ir=await sb.from('design_items').select('subject,area,title,goal,detail,outline,seq').eq('student_id',s.id).eq('sem',sem).order('seq',{ascending:true});
-  var items=(ir.data||[]).filter(function(x){ return isCh?_isChItem(x):!_isChItem(x); });
-  if(!items.length)return '';
-  await sb.from('course_lessons').delete().eq('course_id',c.id);
-  var rows=items.map(function(x,i){ var nm=isCh?(x.area||x.subject||'창체'):(x.subject||''); return {course_id:c.id,order_no:i+1,title:nm+(x.title?(' · '+x.title):''),subject:nm,goal:x.goal||null,guide:x.detail||null,outline:x.outline||null,min_chars:300}; });
-  var lr=await sb.from('course_lessons').insert(rows); if(lr.error)throw lr.error;
-  try{ if(typeof cbList==='function'&&document.getElementById('cwb-sr'))cbList(); }catch(e){}
-  return ' · 코스웨어 초안 '+rows.length+'차시 자동 구성';
-}
-async function designSendCourses(){
-  var s=window._activeStudent; if(!s||!sb)return;
-  var g=parseInt((document.getElementById('design-grade')||{}).value||window._designGrade||'1',10);
-  var track=(window._designTrack==='goip')?'goip':'dae';
-  var r=await sb.from('courses').select('id,title').eq('student_id',s.id).eq('track',track).eq('status','draft').like('title','고'+g+' %');
-  var rows=r.data||[];
-  if(!rows.length){ alert('고'+g+' 전송할 초안 코스가 없습니다. 먼저 설계를 생성하세요.'); return; }
-  if(!confirm('고'+g+' 코스 '+rows.length+'개를 학생에게 전송할까요?\n\n'+rows.map(function(x){return '· '+x.title;}).join('\n')+'\n\n전송하면 학생 화면에 나타납니다.'))return;
-  var u=await sb.from('courses').update({status:'active',updated_at:new Date().toISOString()}).in('id',rows.map(function(x){return x.id;}));
-  if(u.error){ alert('전송 실패: '+u.error.message); return; }
-  if(window.toast)toast('학생에게 전송되었습니다',true);
-  try{ cbList(); }catch(e){}
-}
-window.designSendCourses=designSendCourses;
-async function genDesign(phase,semNo0){
+async function genDesign(phase){
   phase=phase||'subject';
   if((window._designTrack||'dae')==='goip'){ return genGDesignItems(phase); }
   const body=document.getElementById('design-body');
   const s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
   var tg=await _pickDesignGrade(s,phase); if(!tg)return;
-  var sem;
-  if(semNo0){
-    if(tg===3&&semNo0!==1){ alert('고3은 3학년 1학기에 서사가 완결되어 1학기용만 생성합니다.'); return; }
-    sem=(tg===3)?'3-1':(tg+'-'+semNo0);
-  } else { sem=await _designNextSem(s,tg,phase); if(!sem)return; }
-  var semNo=sem.charAt(2);
-  // 이전 학기 항목 미승인 경고(서사 연결)
-  try{
-    var prevR=await sb.from('design_items').select('sem,approved,status,area').eq('student_id',s.id);
-    var order=['1-1','1-2','2-1','2-2','3-1'], ti=order.indexOf(sem);
-    var pend=(prevR.data||[]).filter(function(x){ var xi=order.indexOf(x.sem); return xi>=0&&xi<ti&&(phase==='changche'?_isChItem(x):!_isChItem(x))&&!x.approved&&x.status!=='완료'; }).length;
-    if(pend&&!confirm('이전 학기 항목 중 승인·완료되지 않은 것이 '+pend+'개 있습니다.\n서사 연결이 약해질 수 있어요. 계속할까요?'))return;
-  }catch(e){}
-  var courses=[];
-  if(phase==='subject'){
-    if(tg===1){ courses=(_G1_SEM[semNo]||[]).slice(); }
-    else{
-      var preset=await _semPreset(s,tg,sem);
-      courses=await _pickElectives(tg,sem,preset); if(!courses||!courses.length)return;
-      await _saveSemCourses(s,sem,courses);
-    }
-  }
-  showGen(true, phase==='changche'?('고'+tg+' '+semNo+'학기 창체 활동을 설계하고 있어요…'):('고'+tg+' '+semNo+'학기 주요과목 '+courses.length+'개 탐구를 설계하고 있어요…'));
+  var tgCourses=(phase==='subject')?(tg===1?_G1_COMMON.slice():(tg>=2?await _confirmedCourses(s,tg):[])):[];
+  if(phase==='subject'&&tg>=2&&!tgCourses.length){ await designConfirmCourses(tg,true); return; }
+  showGen(true, phase==='changche'?'창체활동을 설계하고 있어요…':'주요과목 탐구활동을 설계하고 있어요…');
   try{
     genStep('학생 자료를 불러오는 중…');
     var se=await sb.from('student_setech').select('subject,text').eq('student_id',s.id).eq('source','interview').limit(30);
     var setechTxt=(se.data||[]).map(function(x){return (x.subject||'')+': '+(x.text||'');}).join('\n').slice(0,3500);
+    var mx=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','naesin').order('measured_at',{ascending:false}).limit(1);
+    var subjList=Array.from(new Set(((mx.data&&mx.data[0]&&mx.data[0].payload&&mx.data[0].payload.courses)||[]).map(function(c){return c.subject;}).filter(Boolean)));
     var q4r=await sb.from('student_metrics').select('payload').eq('student_id',s.id).eq('metric_type','qual4').order('measured_at',{ascending:false}).limit(1);
     var q4=(q4r.data&&q4r.data[0]&&q4r.data[0].payload)||{};
     var gye=await resolveField(s.target_major);
+    var _exTxt=await extraCtx(s.id);
     var cnTxt=''; var cn=await careernet('major_search',(s.target_major||''));
     if(cn&&cn.items&&cn.items[0]){ var it0=cn.items[0]; cnTxt='[커리어넷 학과정보] 계열:'+(it0.series||'')+' / 학과:'+(it0.major||'')+' / 개설:'+(it0.facil||'').slice(0,150); }
+    // 활동 없으면 상담내용 반영
     var conTxt='';
     if(!setechTxt || setechTxt.length<20){
       var cq=await sb.from('consultations').select('*').eq('student_id',s.id).order('created_at',{ascending:false}).limit(3);
       conTxt=(cq.data||[]).map(function(c){return '['+(c.kind==='parent'?'학부모상담':'학생상담')+'] 희망:'+(c.target_univ||'')+' '+(c.target_major||'')+' '+(c.career||'')+' / 활동현황:'+(c.activities||'')+' / 메모:'+(c.memo||'');}).join('\n');
     }
     if(s.is_rookie){ var _obD=onboardingText(s); if(_obD)conTxt=(conTxt?conTxt+'\n':'')+_obD; }
+    var major=(subjList.length?subjList:['국어','영어','수학','과학','사회']);
     var avoidTxt=await otherStudentTopics(s,'dae');
-    _designPriorStatus(s);
-    var curCareer=(s.career||s.target_major||'');
-    // 진로 변경 감지 → 기존 서사 자산을 살려 새 진로로 전환
-    var pivot='';
-    try{
-      var dc=await _latestMetric(s.id,'design_career'); var pc=dc&&dc.career;
-      var norm=function(x){return String(x||'').replace(/\s/g,'');};
-      if(pc&&curCareer&&norm(pc)!==norm(curCareer)){
-        pivot='[진로 변경 감지 — 서사 전환 규칙] 이전 설계의 희망진로는 「'+pc+'」, 현재는 「'+curCareer+'」이다. 기존 항목(아래 이전 항목)을 폐기·부정하지 말고, 그 탐구의 관심·개념·방법·결론을 새 진로로 이어지는 \'근거와 출발점\'으로 재해석해 전환 서사를 만들어라(예: 이전 탐구에서 발견한 문제의식이 새 진로에서 어떻게 확장되는가). 이번 학기 항목 goal에 \'기존 탐구와 새 진로의 연결\'을 명시하고, 서사의 종착점(3-1 차별화된 진로 목적지)은 새 진로 기준으로 설정하라.\n';
-      }
-    }catch(e){}
-    try{
-      var pa=await _latestMetric(s.id,'prior_activities');
-      if(pa&&pa.text){ pivot+='[합류 전 기존 활동 — 서사의 출발점] 이 학생은 중간에 합류했다. 아래는 합류 전에 이미 수행한 활동 요약이다. 이를 이전 학기 서사로 간주하고, 개념·관심·방법·결론을 이어받아 연결되는 설계를 만들어라. 기존 활동과 중복되는 주제는 피하고, 이번 학기 항목 goal에 \'기존 활동과의 연결\'을 명시하라. 서사의 종착점(3-1 차별화된 진로 목적지)까지 남은 단계를 역산해 배치하라.\n'+String(pa.text).slice(0,3000)+'\n';
-      }
-    }catch(e){}
+    genStep(phase==='changche'?'창체 4영역 활동을 구성 중…':'과목 간 연계 서사를 구성 중…');
     var kw='';
-    try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:curCareer,field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
-    if(Array.isArray(kw))kw=kw.join(', ');
-    // 이전 학기 항목(서사 이어받기) + 시작 seq
-    var allR=await sb.from('design_items').select('id,sem,area,subject,title,goal,status,approved,seq,sent,submission,stage,differentiator').eq('student_id',s.id).order('seq',{ascending:true});
-    var all=allR.data||[];
-    var order2=['1-1','1-2','2-1','2-2','3-1'], ti2=order2.indexOf(sem);
-    var prevItems=all.filter(function(x){ var xi=order2.indexOf(x.sem); return xi<ti2; }).map(function(x){ return {sem:x.sem,subject:x.subject,area:x.area,title:x.title,goal:String(x.goal||'').slice(0,120),differentiator:String(x.differentiator||'').slice(0,80),done:!!x.approved||x.status==='완료'}; });
-    var delIds=all.filter(function(x){ return x.sem===sem&&(phase==='changche'?_isChItem(x):!_isChItem(x))&&!x.sent&&!x.approved&&!x.submission&&(!x.status||x.status==='예정'); }).map(function(x){return x.id;});
-    var maxSeq=all.filter(function(x){return delIds.indexOf(x.id)<0;}).reduce(function(m,x){return Math.max(m,(typeof x.seq==='number'?x.seq:0));},0);
-    genStep('학기 간 연결 서사를 구성 중…');
-    var outlineRule='★outline(탐구보고서 목차)은 반드시 2단계로 작성: 대목차 5~7개(서론~결론) + 각 대목차 아래 세부 항목 2~3개(예: "2. 현황 분석", "   2.1 ○○ 자료 조사", "   2.2 △△ 비교·분석"). 세부 항목마다 학생이 무엇을 조사·분석·작성하는지 구체적으로 명시. 배열 원소 하나가 한 줄. 문장 대필 금지(구조만).';
-    var d=await callAI('design_record',{phase:phase,sem:sem,courses:courses,career:curCareer,field:gye,target:(s.target_univ||''),context:pivot+setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,keywords:kw,student_id:s.id,prev_items:JSON.stringify(prevItems),start_seq:maxSeq+1,outline_rule:outlineRule},'arche-ai-design');
+    try{ var ie=await callAI('interest_extract',{text:setechTxt,context:conTxt,career:(s.career||s.target_major||''),field:gye},'arche-ai-next'); try{ var _k=JSON.parse(ie.text); kw=Array.isArray(_k.keywords)?_k.keywords.map(function(x){return typeof x==='string'?x:(x.keyword||x.name||'');}).filter(Boolean):''; }catch(_x){ kw=''; } }catch(_e){ kw=''; }
+    var d=await callAI('design_record',{phase:phase,subjects:major.join(','),career:(s.career||s.target_major||''),field:gye,target:(s.target_univ||''),term:String(tg),context:setechTxt+(conTxt?'\n[상담내용]\n'+conTxt:'')+(cnTxt?'\n'+cnTxt:'')+avoidTxt,qual:q4,target_grade:tg,student_id:s.id,keywords:kw,courses:tgCourses.join(','),golden:'★outline(탐구보고서 목차)은 반드시 2단계로 작성: 대목차 5~7개(서론~결론) + 각 대목차 아래 세부 항목 2~3개(예: "2. 현황 분석", "   2.1 ○○ 자료 조사", "   2.2 △△ 비교·분석"). 세부 항목마다 학생이 무엇을 조사·분석·작성하는지 구체적으로 명시. 배열 원소 하나가 한 줄. 문장 대필 금지(구조만).'},'arche-ai-next');
+    if(d&&d.needs_courses){ showGen(false); if(body)body.innerHTML='<div style="padding:20px;color:var(--ink)">'+esc(d.message||'선택과목 확정 후 생성할 수 있어요.')+'</div>'; return; }
     var o=JSON.parse(d.text);
-    var todo=(o.todo||[]).map(function(t,i){return {student_id:s.id,stage:t.stage||null,differentiator:t.differentiator||null,grade:String(tg),sem:sem,subject:t.subject||'',area:(phase==='changche'?(t.area||t.subject||'자율'):'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:(maxSeq+1+i),status:'예정',sent:false};});
-    if(!todo.length){ showGen(false); alert('생성 결과가 비었습니다. 다시 시도하세요.'); return; }
     genStep('설계를 저장하는 중…');
-    if(delIds.length) await sb.from('design_items').delete().in('id',delIds);
-    await sb.from('design_items').insert(todo);
-    var cwMsg=''; try{ cwMsg=await _designToCourse(s,tg,sem,phase); }catch(e){ cwMsg=' · 코스 자동구성 실패('+(e.message||e)+')'; }
-    try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design_career',payload:{career:curCareer,sem:sem,at:new Date().toISOString()}}); }catch(e){}
-    if(o.narrative){ try{ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{narrative:o.narrative,priority:o.priority||'',sem:sem}}); }catch(e){} }
+    if(o.done&&o.done.length){ await sb.from('student_metrics').insert({student_id:s.id,metric_type:'design',payload:{done:o.done||[],priority:o.priority||'',narrative:o.narrative||''}}); }
+    // phase별 부분 삭제 후 삽입
+    var _old=await sb.from('design_items').select('id,grade,area,status,sent,approved,submission').eq('student_id',s.id);
+    var _ids=(_old.data||[]).filter(function(x){
+      var g=String(x.grade||'').replace(/[^0-9]/g,'').charAt(0);
+      var isCh=['자율','진로','동아리','봉사'].indexOf(x.area)>=0;
+      return g===String(tg) && (phase==='changche'?isCh:!isCh) && !x.sent && !x.approved && !x.submission && (!x.status||x.status==='예정');
+    }).map(function(x){return x.id;});
+    if(_ids.length) await sb.from('design_items').delete().in('id',_ids);
+    var todo=(o.todo||[]).map(function(t){return {student_id:s.id,stage:t.stage||null,differentiator:t.differentiator||null,grade:String(t.grade||tg),sem:t.sem||'',subject:t.subject||'',area:t.area||(phase==='changche'?'자율':'과세특'),title:t.title||'',goal:t.goal||'',detail:t.detail||'',outline:Array.isArray(t.outline)?t.outline.join('\n'):(t.outline||''),seq:t.seq||0,status:'예정',sent:false};});
+    if(todo.length)await sb.from('design_items').insert(todo);
     await logDesignGen(s,'dae',phase);
     showGen(false);
     renderDesign(); if(window.renderTopics)renderTopics();
-    var miss=(o.missing||[]); 
-    if(window.toast)toast('고'+tg+' '+semNo+'학기 '+todo.length+'개 설계 완료'+(miss.length?' · 누락 '+miss.join(', ')+' (다시 생성하면 보충)':'')+(sem==='3-1'?' · 서사 완결(진로 목적지 확정)':'')+cwMsg,true);
-  }catch(e){ showGen(false); if(body)body.innerHTML='<div style="color:var(--risk);padding:20px">생성 실패: '+esc(e.message||e)+'</div>'; else alert('생성 실패: '+(e.message||e)); }
+  }catch(e){ showGen(false); if(body)body.innerHTML='<div style="color:var(--risk);padding:20px">생성 실패: '+esc(e.message||e)+'</div>'; }
 }
 window._designTrack=window._designTrack||'dae';
 async function genGDesignItems(phase, customSubject){
@@ -8032,8 +7867,7 @@ async function _pickDesignGrade(s,phase){
   if(g>1){
     var r=await sb.from('design_items').select('grade,approved,status').eq('student_id',s.id);
     var prev=(r.data||[]).filter(function(x){var xg=parseInt(String(x.grade||'').replace(/[^0-9]/g,'').charAt(0),10);return xg&&xg<g;});
-    var _pa=null; try{ _pa=await _latestMetric(s.id,'prior_activities'); }catch(e){}
-    if(!prev.length&&!(_pa&&_pa.text)){ if(!confirm('고'+(g-1)+' 이전 학년 설계가 없습니다.\n중간 합류 학생이면 [기존 활동 입력]으로 이전 활동을 먼저 넣으면 이어지는 서사로 생성됩니다.\n그래도 고'+g+'만 생성할까요?'))return 0; }
+    if(!prev.length){ if(!confirm('고'+(g-1)+' 이전 학년 설계가 없습니다. 그래도 고'+g+'만 생성할까요?'))return 0; }
     else if(prev.some(function(x){return !x.approved&&x.status!=='완료';})){ if(!confirm('이전 학년 항목 중 승인·완료되지 않은 것이 있습니다.\n서사 연결이 약해질 수 있어요. 계속할까요?'))return 0; }
   }
   return g;
@@ -8113,12 +7947,12 @@ renderDesign=async function(){
     var body=document.getElementById('design-body'); if(!body||document.getElementById('design-tools'))return;
     var cur=((window._activeStudent&&window._designGradeFor===window._activeStudent.id)&&window._designGrade)||String((window.ArcheEffGrade?ArcheEffGrade(window._activeStudent&&window._activeStudent.grade):((window._activeStudent&&window._activeStudent.grade)||''))||'').replace(/[^0-9]/g,'').charAt(0)||'1';
     var h=document.createElement('div'); h.id='design-tools'; h.className='card'; h.style.cssText='margin:0 0 14px;padding:12px';
-    h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">'
+    h.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><b>대상 학년</b>'
+      +'<select id="design-grade" class="inp" style="width:auto">'+[1,2,3].map(function(n){return '<option value="'+n+'"'+(String(n)===cur?' selected':'')+'>고'+n+'</option>';}).join('')+'</select>'
+      +'<button class="btn" onclick="designConfirmCourses()">선택과목 확정</button>'
       +'<button class="btn" onclick="designNarrativeCheck()">서사 점검</button>'
-      +'<button class="btn" onclick="designSendCourses()">📨 이 학년 코스 학생에게 전송</button></div><div id="design-narr" style="margin-top:10px"></div>';
-    var _gs=document.getElementById('design-grade'); if(_gs&&_gs.value!==cur&&!window._designGradeSetByUser){ _gs.value=cur; }
+      +'<button class="btn" onclick="designPublishCourseware()">코스웨어로 전달(초안)</button></div><div id="design-narr" style="margin-top:10px"></div>';
     body.insertBefore(h,body.firstChild);
-    try{ if(window._activeStudent)_designPriorStatus(window._activeStudent); }catch(e){}
   }catch(e){}
 };
 
@@ -9907,9 +9741,8 @@ function bcDraw(){
       +'<input id="bc-sf" oninput="bcFillPicker()" placeholder="학생 이름·학교 검색" style="'+BC_IN+'">'
       +'<select id="bc-stu" size="6" onchange="bcPrev()" style="'+BC_IN+';height:auto"></select>'
       +'<div id="bc-prev" style="font-size:11.5px;color:var(--ink-mute);margin-bottom:9px"></div>'
-      +'<div style="display:flex;gap:8px;margin-bottom:9px">'+kind+'<select id="bc-purpose" onchange="bcPurpose()" style="flex:1;padding:10px 12px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:13px"><option value="general">상담 목적: 일반 상담</option><option value="admission">상담 목적: 입시 상담 (분석 리포트)</option></select></div>'
+      +'<div style="display:flex;gap:8px;margin-bottom:9px">'+kind+'</div>'
       +'<input id="bc-c" placeholder="희망 진로·관심 분야 (변경 시)" style="'+BC_IN+'"><input id="bc-t" placeholder="목표 대학/학교·학과" style="'+BC_IN+'">'
-      +bcAdmPanel()
       +'<textarea id="bc-a" rows="2" placeholder="활동·현황 (선택)" style="'+BC_IN+';resize:vertical"></textarea><textarea id="bc-m" rows="4" placeholder="상담 내용 메모 *" style="'+BC_IN+';resize:vertical"></textarea>'
       +'<button class="btn" onclick="bcSaveEnrolled()">상담 저장</button><div id="bc-msg2" style="font-size:12px;margin-top:8px;line-height:1.6"></div>';
   }
@@ -9931,7 +9764,6 @@ function bcFillPicker(){
 }
 async function bcPrev(){
   var sid=(document.getElementById('bc-stu')||{}).value, box=document.getElementById('bc-prev'); if(!box||!sid){ if(box)box.textContent=''; return; }
-  try{ bcAdmPrefill(sid); }catch(e){}
   var r=await sb.from('consultations').select('kind,consult_type,memo,created_at').eq('student_id',sid).order('created_at',{ascending:false}).limit(2);
   var d=r.data||[]; box.innerHTML=d.length?('이전 상담: '+d.map(function(x){ return esc((x.created_at||'').slice(5,10))+' '+((x.consult_type==='admission')?'입학':'재원생')+' — '+esc(String(x.memo||'').slice(0,40)); }).join(' / ')):'이전 상담 기록이 없습니다.';
 }
@@ -9997,162 +9829,16 @@ async function bcSaveNew(){
     if(window.refreshStudentLists) refreshStudentLists();
   }catch(e){ m.style.color='var(--risk)'; m.textContent='저장 실패: '+((e&&e.message)||e); }
 }
-/* ===== 입시 상담: 입력 패널 · 리포트 생성/표시 ===== */
-function bcAdmPanel(){
-  var I='width:100%;padding:8px 10px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12.5px';
-  function f(id,ph,w){ return '<input id="'+id+'" placeholder="'+ph+'" style="'+I+(w?';flex:'+w:'')+'">'; }
-  var pw=['학생부종합','학생부교과','논술','정시','농어촌/특별전형'].map(function(x){ return '<label style="font-size:12px;white-space:nowrap"><input type="checkbox" class="bc-pw" value="'+x+'"> '+x+'</label>'; }).join(' ');
-  return '<div id="bc-adm" style="display:none;border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:10px;background:var(--panel)">'
-   +'<div style="font-weight:800;font-size:13px;margin-bottom:8px">📑 입시 상담 정보 <span style="font-weight:400;font-size:11px;color:var(--ink-mute)">(진로 목표·목표 대학/학과는 위 칸에 입력)</span></div>'
-   +'<div style="font-size:12px;font-weight:700;margin:6px 0 4px">1. 현재 종합내신</div>'
-   +'<div style="display:flex;gap:6px;margin-bottom:6px"><select id="bc-sys" style="'+I+';flex:0 0 96px"><option value="9">9등급제</option><option value="5">5등급제</option></select>'+f('bc-ov','종합 내신 평균 (예: 2.35)',1)+'</div>'
-   +'<div style="font-size:11px;color:var(--ink-mute);margin-bottom:3px">수학·국어·영어 점수 비교(참고용): 중학교 → 고1</div>'
-   +'<div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-mm','수학 중학교',1)+f('bc-mh','수학 고1',1)+f('bc-km','국어 중학교',1)+f('bc-kh','국어 고1',1)+'</div><div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-em','영어 중학교',1)+f('bc-eh','영어 고1',1)+'</div>'
-   +'<div style="font-size:12px;font-weight:700;margin:8px 0 4px">2. 모의고사 점수</div>'
-   +'<div style="margin-bottom:5px">'+f('bc-mk-lb','시행 회차 (예: 2025.11 고2 전국연합)')+'</div>'
-   +'<div style="display:flex;gap:6px;margin-bottom:6px">'+f('bc-mk-k','국어(등급/백분위)',1)+f('bc-mk-m','수학',1)+f('bc-mk-e','영어',1)+f('bc-mk-1','탐구1',1)+f('bc-mk-2','탐구2',1)+'</div>'
-   +'<div style="font-size:12px;font-weight:700;margin:8px 0 4px">5. 희망 전형</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">'+pw+'</div>'
-   +'<div style="font-size:12px;font-weight:700;margin:8px 0 4px">6. 주요 활동 내용 (학년별)</div>'
-   +'<textarea id="bc-ac1" rows="2" placeholder="고1 활동 (교과 탐구·동아리·진로·봉사·독서 등)" style="'+I+';margin-bottom:5px;resize:vertical"></textarea>'
-   +'<textarea id="bc-ac2" rows="2" placeholder="고2 활동" style="'+I+';margin-bottom:5px;resize:vertical"></textarea>'
-   +'<textarea id="bc-ac3" rows="2" placeholder="고3 활동 (해당 시)" style="'+I+';resize:vertical"></textarea>'
-   +'<div style="display:flex;gap:8px;margin-top:9px;align-items:center"><button class="btn" type="button" id="bc-repbtn" onclick="bcGenReport()">📑 분석 리포트 생성·출력</button><button class="btn" type="button" onclick="bcOpenSavedReport()">저장된 리포트 열기</button><span style="font-size:11px;color:var(--ink-mute)">필요할 때만 생성됩니다 (입력란이 비어 있으면 최근 저장된 입시 상담 기준)</span></div></div>';
-}
-function bcPurpose(){ var a=document.getElementById('bc-adm'); if(a)a.style.display=(bcV('bc-purpose')==='admission')?'':'none'; }
-async function bcAdmPrefill(sid){
-  var ov=document.getElementById('bc-ov'); if(!ov)return;
-  var pa=await _latestMetric(sid,'admission_consult');
-  if(pa&&!ov.value){ // 직전 입시 상담 값 불러오기
-    var set=function(id,v){ var e=document.getElementById(id); if(e&&v!=null&&!e.value)e.value=v; };
-    set('bc-ov',pa.overall); set('bc-mm',pa.math_mid); set('bc-mh',pa.math_high); set('bc-km',pa.kor_mid); set('bc-kh',pa.kor_high); set('bc-em',pa.eng_mid); set('bc-eh',pa.eng_high);
-    var sy=document.getElementById('bc-sys'); if(sy&&pa.system)sy.value=pa.system;
-    var mk=pa.mock||{}; set('bc-mk-lb',mk.label); set('bc-mk-k',mk.kor); set('bc-mk-m',mk.math); set('bc-mk-e',mk.eng); set('bc-mk-1',mk.t1); set('bc-mk-2',mk.t2);
-    var ac=pa.activities||{}; set('bc-ac1',ac.g1); set('bc-ac2',ac.g2); set('bc-ac3',ac.g3);
-    (pa.pathways||[]).forEach(function(v){ [].forEach.call(document.querySelectorAll('.bc-pw'),function(c){ if(c.value===v)c.checked=true; }); });
-    return;
-  }
-  if(!ov.value){ var nm=await _latestMetric(sid,'naesin'); var v=nm&&(nm.all_overall||nm.weighted_overall); if(v!=null){ ov.value=String(Math.round(Number(v)*100)/100); } }
-}
-function bcAdmCollect(){
-  var g=function(i){ return bcV(i); };
-  return {system:g('bc-sys')||'9',overall:g('bc-ov'),math_mid:g('bc-mm'),math_high:g('bc-mh'),kor_mid:g('bc-km'),kor_high:g('bc-kh'),eng_mid:g('bc-em'),eng_high:g('bc-eh'),
-    mock:{label:g('bc-mk-lb'),kor:g('bc-mk-k'),math:g('bc-mk-m'),eng:g('bc-mk-e'),t1:g('bc-mk-1'),t2:g('bc-mk-2')},
-    career:g('bc-c'),target_univs:g('bc-t'),
-    pathways:[].map.call(document.querySelectorAll('.bc-pw:checked'),function(c){return c.value;}),
-    activities:{g1:g('bc-ac1'),g2:g('bc-ac2'),g3:g('bc-ac3')}};
-}
-async function bcMakeReport(sid,A,memo){
-  var st=(window._bc.students||[]).filter(function(x){return x.id===sid;})[0]||{};
-  var sess=(await sb.auth.getSession()).data.session;
-  var payload={student_id:sid,student:{name:st.name,grade:st.grade,school:st.school},naesin:{system:A.system,overall:A.overall,math_mid:A.math_mid,math_high:A.math_high,kor_mid:A.kor_mid,kor_high:A.kor_high},mock:A.mock,career:A.career,target_univs:A.target_univs,pathways:A.pathways,activities:A.activities,memo:String(memo||'')+((A.eng_mid||A.eng_high)?(' [참고 점수] 영어(중학교→고1): '+(A.eng_mid||'-')+' → '+(A.eng_high||'-')):'')};
-  var res=await fetch(SB_URL+'/functions/v1/arche-ai-report',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(sess?sess.access_token:'')},body:JSON.stringify({payload:payload})});
-  var d=await res.json(); if(!res.ok)throw new Error(d.error||'리포트 생성 오류');
-  var data={student:st,input:A,at:new Date().toISOString()};
-  try{ await sb.from('student_metrics').insert({student_id:sid,metric_type:'admission_report',payload:{data:data,report:d.report}}); }catch(e){}
-  bcShowReport(data,d.report);
-}
-async function bcGenReport(){
-  var sid=bcV('bc-stu'), m=document.getElementById('bc-msg2'), b=document.getElementById('bc-repbtn');
-  if(!sid){ alert('학생을 선택하세요.'); return; }
-  var A=bcAdmCollect();
-  if(!A.overall&&!A.career&&!A.target_univs){ var c=await _latestMetric(sid,'admission_consult'); if(!c){ alert('입력된 입시 상담 정보가 없습니다. 내용을 입력하거나 먼저 상담을 저장하세요.'); return; } A=c; }
-  else if(!A.target_univs||!A.career){ alert('리포트에는 진로 목표와 목표 대학·학과가 필요합니다.'); return; }
-  if(b)b.disabled=true; if(m){ m.style.color='var(--ink-mute)'; m.textContent='분석 리포트를 생성하는 중… (20~60초)'; }
-  try{ await bcMakeReport(sid,A,bcV('bc-m')); if(m){ m.style.color='var(--safe)'; m.textContent='✓ 분석 리포트 생성 완료'; } }
-  catch(e){ if(m){ m.style.color='var(--risk)'; m.textContent='리포트 생성 실패: '+(e.message||e); } }
-  finally{ if(b)b.disabled=false; }
-}
-window.bcGenReport=bcGenReport;
-async function bcOpenSavedReport(){
-  var sid=bcV('bc-stu'); if(!sid){ alert('학생을 선택하세요.'); return; }
-  var p=await _latestMetric(sid,'admission_report'); if(!p||!p.report){ alert('저장된 리포트가 없습니다. 입시 상담을 저장하면 생성됩니다.'); return; }
-  bcShowReport(p.data,p.report);
-}
-function _ah(x){ return esc(x==null||x===''?'-':x); }
-function bcReportHtml(data,rep){
-  var st=data.student||{}, A=data.input||{}, ai=rep.ai||{}, d=(data.at||'').slice(0,10);
-  var li=function(a){ return (a||[]).length?'<ul>'+a.map(function(x){return '<li>'+esc(typeof x==='string'?x:JSON.stringify(x))+'</li>';}).join('')+'</ul>':''; };
-  var th=function(a){ return '<tr>'+a.map(function(x){return '<th>'+esc(x)+'</th>';}).join('')+'</tr>'; };
-  var tr=function(a){ return '<tr>'+a.map(function(x){return '<td>'+_ah(x)+'</td>';}).join('')+'</tr>'; };
-  var mk=A.mock||{}, ac=A.activities||{};
-  var h='<div class="t">'+esc(st.name||'학생')+' 학생 입시 컨설팅 분석 리포트</div><div class="sb">'+esc(st.grade||'')+' · 진로: '+esc(A.career||'-')+' · 작성일 '+esc(d)+' · 아르케 입시 컨설팅</div>';
-  h+='<div class="bx"><b>핵심 요약</b>'+li(ai.summary)+'</div>';
-  h+='<h2>1. 학생 프로필과 전제</h2><table>'+th(['항목','내용'])
-    +tr(['학년·학교',(st.grade||'')+(st.school?' · '+st.school:'')])
-    +tr(['종합 내신',(rep.sys===5?'5등급제 ':'9등급제 ')+(A.overall||'미입력')+(rep.sys===9?(' → 5등급 환산 '+(rep.g5!=null?rep.g5+' (근사)':'환산표 범위 밖')):(' → 9등급 환산 '+(rep.g9!=null?rep.g9+' (근사)':'환산표 범위 밖')))])
-    +tr(['수학 (중학교 → 고1)',(A.math_mid||'-')+' → '+(A.math_high||'-')])
-    +tr(['국어 (중학교 → 고1)',(A.kor_mid||'-')+' → '+(A.kor_high||'-')])
-    +tr(['영어 (중학교 → 고1)',(A.eng_mid||'-')+' → '+(A.eng_high||'-')])
-    +tr(['모의고사 ('+(mk.label||'회차 미입력')+')','국어 '+(mk.kor||'-')+' / 수학 '+(mk.math||'-')+' / 영어 '+(mk.eng||'-')+' / 탐구1 '+(mk.t1||'-')+' / 탐구2 '+(mk.t2||'-')])
-    +tr(['진로 목표',A.career])+tr(['목표 대학·학과',A.target_univs])+tr(['희망 전형',(A.pathways||[]).join(', ')||'미선택'])+'</table>'+li(ai.profile_notes)
-    +'<div class="wn">5등급 환산값은 환산표 기반 AI 예측 근사치이며, 상위 30% 구간 밖은 환산하지 않습니다. 정시 수능 백분위는 환산하지 않습니다.'+(rep.convNote?' ('+esc(rep.convNote)+')':'')+'</div>';
-  h+='<h2>2. 주요 활동 정리 (학년별)</h2><table>'+th(['학년','입력한 활동','정리·진로 연결'])
-    +['g1','g2','g3'].map(function(k,i){ var f=(ai.activity_flow||[]).filter(function(x){return String(x.grade||'').indexOf(String(i+1))>=0;})[0]||{}; return (ac[k]||f.summary)?tr(['고'+(i+1),ac[k]||'-',[f.summary,f.link].filter(Boolean).join(' / ')||'-']):''; }).join('')+'</table>';
-  h+='<h2 class="pb">3. 수시 데이터 (DB 입결, 5등급 환산)</h2>';
-  h+=(rep.susi||[]).length?('<table>'+th(['대학·학과','전형','연도','모집','경쟁률','50%컷(5등급)','70%컷(5등급)','판정(참고)'])+rep.susi.map(function(r){ return tr([(r.univ||'')+' '+(r.major||''),r.admission_name||r.admission_type,r.year,r.recruit_count,r.competition_rate,r.cut50_g5,r.cut70_g5,r.tag]); }).join('')+'</table>'):'<div class="wn">해당 대학·학과의 수시 입결이 DB에 없습니다 → 입학처 공시 확인 필요.</div>';
-  h+='<div class="wn">입결은 과거 학년도 자료이며 2028학년도 전형 구조와 다를 수 있습니다(확정 전·입학처 확인). 판정은 환산 근사치 기준의 참고용이며 합격 가능성을 보장하지 않습니다.'+((rep.noData||[]).length?' 입결 미확인: '+esc(rep.noData.join(', ')):'')+'</div>'+li(ai.susi_notes);
-  h+='<h2 class="pb">4. 정시 데이터</h2>';
-  h+=(rep.jung||[]).length?('<table>'+th(['대학·학과','연도','50%','70%','지표'])+rep.jung.map(function(r){ return tr([(r.univ||'')+' '+(r.major||''),r.year,(r.cut50_pct!=null?r.cut50_pct:r.cut50),(r.cut70_pct!=null?r.cut70_pct:r.cut70),r.metric]); }).join('')+'</table>'):'<div class="wn">해당 대학·학과의 정시 입결이 DB에 없습니다 → 입학처 공시 확인 필요.</div>';
-  h+=li(ai.jungsi_notes);
-  h+='<h2>5. 지원 구성안 (예시 · 확정 아님)</h2>'+((ai.plan||[]).length?('<table>'+th(['구분','대학·학과·전형','사유'])+ai.plan.map(function(x){return tr([x.tag,x.item,x.reason]);}).join('')+'</table>'):'<div class="wn">구성안을 만들 입결 자료가 부족합니다.</div>')+'<div class="bx"><b>상담 후 확인 사항</b>'+li(ai.todo)+'</div>';
-  h+='<h2 class="pb">6. 대학별 권장이수과목 (DB)</h2>'+((rep.subj||[]).length?('<table>'+th(['대학','모집단위','권장 과목'])+rep.subj.map(function(r){ return tr([r.univ,r.moojib,Array.isArray(r.subjects)?r.subjects.join(', '):r.subjects]); }).join('')+'</table>'):'<div class="wn">DB에 권장이수과목 자료가 없습니다 → 미공지/입학처 확인 필요.</div>');
-  h+='<div class="ft">본 자료는 입시 상담 참고용 분석이며 합격을 보장하지 않습니다. 확인되지 않은 항목은 \'미확인\'으로 표기했으며, 학생부 문장 대필은 제공하지 않습니다.</div>';
-  return h;
-}
-var _REP_CSS='@page{size:A4;margin:16mm 14mm}body{font-family:"Malgun Gothic","Noto Sans CJK KR",sans-serif;font-size:11.5px;color:#1b2430;line-height:1.55}.t{background:#0f2a5c;color:#fff;font-size:19px;font-weight:800;padding:14px 16px;border-radius:6px 6px 0 0}.sb{background:#e8eef8;padding:7px 16px;font-size:11px;margin-bottom:10px;border-radius:0 0 6px 6px}h2{font-size:14px;color:#0f2a5c;border-bottom:2px solid #0f2a5c;padding-bottom:3px;margin:16px 0 8px}table{width:100%;border-collapse:collapse;margin:6px 0}th{background:#e8eef8;border:1px solid #c9d1de;padding:5px 6px;font-size:11px;text-align:left}td{border:1px solid #c9d1de;padding:5px 6px;vertical-align:top;font-size:11px}.bx{background:#f5f8fd;border:1px solid #c9d1de;border-radius:6px;padding:8px 12px;margin:8px 0}.wn{background:#fff6e5;border:1px solid #f0d9a8;border-radius:6px;padding:7px 12px;margin:8px 0;font-size:11px}ul{margin:4px 0 4px 16px;padding:0}.ft{margin-top:16px;font-size:10px;color:#667}.pb{page-break-before:always}';
-async function bcBrandHtml(){
-  try{
-    var b=window.loadAcadBrand?await window.loadAcadBrand():window._acadBrand; if(!b)return '';
-    var bb=Object.assign({},b);
-    if(b.logo_url){ try{ var r=await fetch(b.logo_url,{mode:'cors'}); var bl=await r.blob(); bb.logo_url=await new Promise(function(ok,no){ var f=new FileReader(); f.onload=function(){ok(f.result);}; f.onerror=no; f.readAsDataURL(bl); }); }catch(e){ bb.logo_url=b.logo_url; } }
-    return window.acadBrandBar?window.acadBrandBar(bb,{logoH:46,cors:true}):'';
-  }catch(e){ return ''; }
-}
-async function bcShowReport(data,rep){
-  var old=document.getElementById('bc-rep-ov'); if(old)old.remove();
-  var brand=await bcBrandHtml();
-  var body=brand+bcReportHtml(data,rep), nm=((data.student||{}).name||'학생');
-  var ov=document.createElement('div'); ov.id='bc-rep-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;flex-direction:column;align-items:center;padding:12px';
-  ov.innerHTML='<div style="display:flex;gap:8px;margin-bottom:8px;width:100%;max-width:860px"><b style="color:#fff;flex:1;align-self:center">'+esc(nm)+' · 입시 분석 리포트</b><select id="rp-fmt" style="padding:7px 10px;border-radius:8px;border:1px solid var(--line);font-size:13px"><option value="pdf">PDF</option><option value="docx">DOCX (Word·한컴)</option></select><button class="btn" id="rp-dl" style="font-weight:800">⬇ 다운로드</button><button class="btn" id="rp-pr">🖨 인쇄</button><button class="btn" id="rp-x">닫기</button></div>'
-    +'<div style="background:#fff;color:#1b2430;border-radius:8px;width:100%;max-width:860px;flex:1;overflow:auto;padding:22px 26px"><div id="rp-body"><style>'+_REP_CSS.replace(/@page\{[^}]*\}/,'')+'</style>'+body+'</div></div>';
-  document.body.appendChild(ov);
-  ov.querySelector('#rp-x').onclick=function(){ov.remove();};
-  var full='<!doctype html><html><head><meta charset="utf-8"><title>'+esc(nm)+' 입시 분석 리포트</title><style>'+_REP_CSS+'</style></head><body>'+body+'</body></html>';
-  ov.querySelector('#rp-pr').onclick=function(){ var f=document.createElement('iframe'); f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f); f.contentDocument.open(); f.contentDocument.write(full); f.contentDocument.close(); setTimeout(function(){ f.contentWindow.focus(); f.contentWindow.print(); setTimeout(function(){f.remove();},2000); },300); };
-  function loadLib(url,test){ return new Promise(function(res,rej){ if(test()){res();return;} var sc=document.createElement('script'); sc.src=url; sc.onload=function(){test()?res():rej(new Error('라이브러리 초기화 실패'));}; sc.onerror=function(){rej(new Error('다운로드 라이브러리를 불러오지 못했습니다(네트워크 확인)'));}; document.head.appendChild(sc); }); }
-  function save(blob,fn){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fn; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(a.href);},4000); }
-  ov.querySelector('#rp-dl').onclick=async function(){
-    var btn=this, fmt=ov.querySelector('#rp-fmt').value, label=btn.textContent; btn.disabled=true; btn.textContent='생성 중…';
-    try{
-      if(fmt==='docx'){
-        await loadLib('https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js',function(){return window.htmlDocx;});
-        save(window.htmlDocx.asBlob(full,{orientation:'portrait',margins:{top:900,right:800,bottom:900,left:800}}),nm+'_입시분석리포트.docx');
-      } else {
-        await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js',function(){return window.html2pdf;});
-        var el=ov.querySelector('#rp-body');
-        await window.html2pdf().set({margin:[10,8,10,8],filename:nm+'_입시분석리포트.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','avoid-all'],before:'.pb'}}).from(el).save();
-      }
-    }catch(e){ alert('다운로드 실패: '+(e.message||e)+'\n[🖨 인쇄]에서 PDF로 저장할 수도 있습니다.'); }
-    finally{ btn.disabled=false; btn.textContent=label; }
-  };
-}
-window.bcPurpose=bcPurpose; window.bcOpenSavedReport=bcOpenSavedReport;
 async function bcSaveEnrolled(){
   var m=document.getElementById('bc-msg2'); var sid=bcV('bc-stu'), memo=bcV('bc-m');
   if(!sid){ m.style.color='var(--risk)'; m.textContent='학생을 선택하세요.'; return; }
   if(!memo){ m.style.color='var(--risk)'; m.textContent='상담 내용을 입력하세요.'; return; }
-  var adm=(bcV('bc-purpose')==='admission'), A=null;
-  if(adm){ A=bcAdmCollect(); if(!A.target_univs||!A.career){ m.style.color='var(--risk)'; m.textContent='입시 상담은 진로 목표와 목표 대학·학과가 필요합니다.'; return; } memo='[입시 상담] '+memo; }
   m.style.color='var(--ink-mute)'; m.textContent='저장 중…';
   var r=await bcInsertConsult({student_id:sid,kind:bcV('bc-k')||'student',consult_type:'enrolled',career:bcV('bc-c')||null,target_univ:bcV('bc-t')||null,activities:bcV('bc-a')||null,memo:memo});
   if(r.error){ m.style.color='var(--risk)'; m.textContent='저장 실패: '+r.error.message; return; }
-  if(adm){
-    try{ await sb.from('student_metrics').insert({student_id:sid,metric_type:'admission_consult',payload:Object.assign({at:new Date().toISOString()},A)}); }catch(e){}
-    m.style.color='var(--safe)'; m.textContent='✓ 입시 상담이 저장되었습니다. 리포트가 필요하면 [📑 분석 리포트 생성·출력]을 누르세요.';
-  }
   ['bc-c','bc-t','bc-a','bc-m'].forEach(function(i){ var e=document.getElementById(i); if(e)e.value=''; });
   await bcLoadRecent(); bcDrawRecent(); bcPrev();
-  if(!adm){ m.style.color='var(--safe)'; m.textContent='✓ 재원생 상담이 저장되었습니다.'; }
+  m.style.color='var(--safe)'; m.textContent='✓ 재원생 상담이 저장되었습니다.';
 }
 async function bcConvert(id){
   var x=window._bc.pros.filter(function(p){return p.id===id;})[0]; if(!x) return;
@@ -12285,7 +11971,7 @@ async function notifTogglePanel(){
     var h='<div class="np-head">알림'+(rows.some(function(x){return !x.read;})?'<button class="np-all" onclick="notifMarkAll(event)">모두 읽음</button>':'')+'</div>';
     if(!rows.length)h+='<div class="np-empty">알림이 없습니다.</div>';
     rows.forEach(function(x){
-      var d=String(x.created_at||'').replace('T',' ').slice(5,16);
+      var d=(function(v,a,b){try{var t=new Date(v);if(isNaN(t))throw 0;return t.toLocaleString('sv-SE',{timeZone:'Asia/Seoul'}).slice(a,b);}catch(e){return String(v||'').replace('T',' ').slice(a,b);}})(x.created_at,5,16);
       h+='<div class="np-item'+(x.read?'':' unread')+'" onclick="notifClick(\''+x.id+'\',\''+esc(x.view||'')+'\')">'
         +'<div class="ni">'+(ICO[x.kind]||'🔔')+'</div><div style="flex:1;min-width:0">'
         +'<div class="nt">'+esc(x.title||'')+'</div>'
