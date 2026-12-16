@@ -1488,7 +1488,7 @@ const ADMIN=(function(){
       var ov=x.overridden?'<span style="font-size:10px;color:#8a6d1c;background:#fdf3d8;border:1px solid #c8a24a;border-radius:10px;padding:1px 8px;margin-left:6px">사유입력 진행됨</span>':'<span style="font-size:10px;color:#fff;background:var(--risk);border-radius:10px;padding:1px 8px;margin-left:6px">차단됨</span>';
       return '<div class="card" style="margin-bottom:8px;padding:12px 14px">'
         +'<div><b style="color:var(--ink)">'+esc(x.student||'-')+'</b> <span style="font-size:11px;color:var(--ink-mute)">'+esc(x.academy||'-')+' ('+esc(x.code||'-')+') · '+esc(x.track||'')+'</span>'+ov+'</div>'
-        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((x.last_verified_at||'').slice(0,16).replace('T',' '))+'</div>'
+        +'<div style="font-size:11px;color:var(--ink-dim);margin-top:4px">창체 겹침 <b style="color:var(--risk)">'+pct+'%</b> · 검증 '+(x.verify_count||0)+'회 · 최근 '+((function(v,a,b){try{var t=new Date(v);if(isNaN(t))throw 0;return t.toLocaleString('sv-SE',{timeZone:'Asia/Seoul'}).slice(a,b);}catch(e){return String(v||'').replace('T',' ').slice(a,b);}})(x.last_verified_at,0,16))+'</div>'
         +(x.note?'<div style="font-size:11px;color:var(--ink-mute);margin-top:4px">사유: '+esc(x.note)+'</div>':'')
         +'</div>';
     }).join('');
