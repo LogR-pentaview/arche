@@ -1436,6 +1436,7 @@
           <div id="design-actions" style="display:flex;gap:10px 14px;margin:8px 0 16px;flex-wrap:wrap;align-items:center"><b style="font-size:12px">대상 학년</b><select id="design-grade" class="inp" style="width:auto"><option value="1">고1</option><option value="2">고2</option><option value="3">고3</option></select>
 <span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">① 주요과목 탐구</b><button class="btn" onclick="genDesign('subject',1)">1학기용</button><button class="btn" onclick="genDesign('subject',2)">2학기용</button></span>
 <span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px"><b style="font-size:12px">② 창체 설계</b><button class="btn" onclick="genDesign('changche',1)">1학기용</button><button class="btn" onclick="genDesign('changche',2)">2학기용</button></span>
+<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 8px" title="고2·고3 학기별로 학생이 이수하는 선택과목을 고르거나 직접 입력해 저장합니다. 저장한 과목이 ①주요과목 탐구 설계의 기준이 됩니다"><b style="font-size:12px">📚 선택과목 설정</b><button class="btn" onclick="designElectivesMenu(1)">1학기</button><button class="btn" onclick="designElectivesMenu(2)">2학기</button></span>
 <button class="btn" onclick="designFromConsult()" title="학생 상담 기록의 최근 입시 상담(진로·목표대학·활동)을 서사의 출발점으로 삼아 설계를 생성합니다">🧭 입학상담 내용으로 생성</button><button class="btn" onclick="designPriorEdit()" title="고2·고3 중간 합류 학생: 이전에 한 활동을 요약해 넣으면 그 활동에 이어지는 서사로 생성됩니다">📝 기존 활동 입력(중간 합류)</button><span id="design-prior-st" style="font-size:11px;color:var(--ink-mute)"></span>
 <span style="font-size:11px;color:var(--ink-mute)">고3은 1학기만 · 생성하면 코스웨어 초안이 자동 구성됩니다</span></div>
           <div id="design-courses"></div>
@@ -7421,23 +7422,46 @@ async function _semPreset(s,tg,sem){
   try{ var nm=await _latestMetric(s.id,'naesin'); var t=[]; ((nm&&nm.courses)||[]).forEach(function(c){ if(c.sem===sem&&c.subject&&t.indexOf(c.subject)<0)t.push(c.subject); }); if(t.length)return t; }catch(e){}
   var d=[]; Object.keys(_ELEC).forEach(function(k){ _ELEC[k].g.slice(0,2).forEach(function(x){d.push(x);}); }); return d;
 }
-function _pickElectives(tg,sem,preset){
+function _pickElectives(tg,sem,preset,opts){
+  opts=opts||{};
   return new Promise(function(resolve){
     var old=document.getElementById('design-elec-ov'); if(old)old.remove();
     var ov=document.createElement('div'); ov.id='design-elec-ov'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px';
+    var _known=[]; Object.keys(_ELEC).forEach(function(k){ ['g','c','f'].forEach(function(t){ _ELEC[k][t].forEach(function(n){ _known.push(n); }); }); });
+    var _customPre=(preset||[]).filter(function(n){ return _known.indexOf(n)<0; });
     function grp(lab,arr){ return '<div style="margin-top:6px"><span style="font-size:11px;color:var(--ink-mute);font-weight:700">'+lab+'</span><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px">'+arr.map(function(n){ return '<label style="font-size:12.5px;white-space:nowrap"><input type="checkbox" class="de-ck" value="'+esc(n)+'"'+(preset.indexOf(n)>=0?' checked':'')+'> '+esc(n)+'</label>'; }).join('')+'</div></div>'; }
     var h='<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;max-width:780px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px">'
       +'<div style="font-size:16px;font-weight:800">고'+tg+' '+sem.charAt(2)+'학기 · 설계할 과목 선택</div>'
       +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">일반선택은 주요과목으로 기본 제시됩니다. 이 학기에 학생이 실제 이수하는 과목만 체크하고, 진로선택·융합선택은 필요한 과목을 추가로 선택하세요. 체크한 과목마다 탐구 1개가 만들어집니다(최대 '+_DESIGN_MAXC+'과목).</div>';
     Object.keys(_ELEC).forEach(function(k){ var e=_ELEC[k]; h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">'+k+'</b>'+grp('일반선택 (주요과목)',e.g)+grp('진로선택',e.c)+grp('융합선택',e.f)+'</div>'; });
-    h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid var(--line,#eee);padding-top:10px"><span id="de-cnt" style="font-size:12.5px;flex:1"></span><button class="btn" id="de-cancel">취소</button><button class="btn" id="de-ok" style="font-weight:800">이 과목으로 생성</button></div></div>';
+    h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">직접 입력</b><div style="font-size:11px;color:var(--ink-mute);margin:2px 0 4px">위 목록에 없는 과목(학교 개설 과목 등)을 쉼표로 구분해 입력하세요. 예) 인공지능 기초, 미적분Ⅱ</div><input id="de-custom" style="width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font-size:13px" value="'+esc(_customPre.join(', '))+'" placeholder="예: 과목A, 과목B"></div>';
+    h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid var(--line,#eee);padding-top:10px"><span id="de-cnt" style="font-size:12.5px;flex:1"></span><button class="btn" id="de-cancel">취소</button><button class="btn" id="de-ok" style="font-weight:800">'+esc(opts.okLabel||'이 과목으로 생성')+'</button></div></div>';
     ov.innerHTML=h; document.body.appendChild(ov);
-    function upd(){ var n=ov.querySelectorAll('.de-ck:checked').length; var c=ov.querySelector('#de-cnt'); c.textContent='선택 '+n+'과목'+(n>_DESIGN_MAXC?' · 최대 '+_DESIGN_MAXC+'과목까지 가능합니다':''); c.style.color=n>_DESIGN_MAXC?'var(--risk)':''; ov.querySelector('#de-ok').disabled=(n<1||n>_DESIGN_MAXC); }
-    ov.addEventListener('change',upd); upd();
+    function _cust(){ var v=(ov.querySelector('#de-custom')||{}).value||''; return v.split(/[,\n、]/).map(function(x){return x.trim();}).filter(Boolean); }
+    function _all(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); _cust().forEach(function(x){ if(a.indexOf(x)<0)a.push(x); }); return a; }
+    function upd(){ var n=_all().length; var c=ov.querySelector('#de-cnt'); c.textContent='선택 '+n+'과목'+(n>_DESIGN_MAXC?' · 최대 '+_DESIGN_MAXC+'과목까지 가능합니다':''); c.style.color=n>_DESIGN_MAXC?'var(--risk)':''; ov.querySelector('#de-ok').disabled=(n<1||n>_DESIGN_MAXC); }
+    ov.addEventListener('change',upd); ov.addEventListener('input',upd); upd();
     ov.querySelector('#de-cancel').onclick=function(){ ov.remove(); resolve(null); };
-    ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
+    ov.querySelector('#de-ok').onclick=function(){ var a=_all(); ov.remove(); resolve(a); };
   });
 }
+/* 선택과목 설정 메뉴 — 고2·고3 학기별 선택과목을 고르거나 직접 입력해 저장(설계 생성과 별도). 저장값은 ①주요과목 탐구 설계 때 기본 선택으로 불러옴 */
+async function designElectivesMenu(semNo){
+  var s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
+  var sel=document.getElementById('design-grade'); var tg=parseInt((sel&&sel.value)||window._designGrade||'2',10);
+  if(tg===1){ alert('고1은 공통과목(공통국어·공통수학·공통영어·통합과학·통합사회·한국사)으로 고정되어 선택과목이 없습니다.\n[대상 학년]을 고2 또는 고3으로 바꿔 주세요.'); return; }
+  if(tg===3&&semNo!==1){ alert('고3은 3학년 1학기만 설계합니다.'); return; }
+  var sem=(tg===3)?'3-1':(tg+'-'+semNo);
+  var preset=await _semPreset(s,tg,sem);
+  var arr=await _pickElectives(tg,sem,preset,{okLabel:'선택과목 저장'}); if(!arr||!arr.length)return;
+  try{
+    var prev=await _latestMetric(s.id,'course_confirmed'); var by=Object.assign({},(prev&&prev.byGrade)||{}); by[sem]=arr;
+    var r=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'course_confirmed',payload:{byGrade:by}});
+    if(r.error)throw r.error;
+    if(window.toast)toast('고'+tg+' '+semNo+'학기 선택과목 '+arr.length+'개를 저장했습니다',true); else alert('저장했습니다: '+arr.join(', '));
+  }catch(e){ alert('선택과목 저장 실패: '+(e.message||e)); }
+}
+window.designElectivesMenu=designElectivesMenu;
 /* 입시 상담 내용 → 서사 출발점으로 연결 */
 async function designFromConsult(){
   var s=window._activeStudent; if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
@@ -14136,4 +14160,4 @@ if(/[?&]reset=1/.test(location.search)){window.archeHardReset();}
 })();
 </script>
 </body>
-</html>
+</html>
