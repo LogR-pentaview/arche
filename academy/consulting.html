@@ -5455,6 +5455,11 @@ async function renderDesign(){
   // 진행 요약(완료/전체)
   var doneN=items.filter(function(x){return x.status==='완료';}).length;
   html+='<div style="display:flex;gap:10px;margin-bottom:16px;font-size:12px;color:var(--ink-dim)"><span>진행 <b class="mono" style="color:var(--ink)">'+doneN+'/'+items.length+'</b></span><span style="color:var(--ink-mute)">누적될수록 실제 입시 무기가 됩니다.</span></div>';
+  if(window._role!=='stu'){
+    html+='<div id="comp-panel" class="card" style="margin-bottom:14px;padding:12px 14px"></div>';
+    html+='<div id="obs-panel" class="card" style="margin-bottom:14px;padding:12px 14px"></div>';
+    html+='<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12px;color:var(--ink-dim)"><label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="di-all" onchange="diSelAll(this.checked)" style="width:15px;height:15px"> 전체 선택</label><button id="di-delsel" onclick="delSelectedDesign()" disabled style="padding:4px 11px;background:transparent;color:var(--risk);border:1px solid var(--risk);border-radius:6px;font-size:11px;cursor:pointer;opacity:.45">선택 삭제 (0)</button></div>';
+  }
   // 이미 진행 (폴더)
   if(d&&d.done&&d.done.length){
     html+='<div style="margin-bottom:10px"><div onclick="dfold(\'done\')" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:11px 14px"><span id="dfa-done" style="color:var(--safe)">▸</span><b style="color:var(--ink);font-size:13px">이미 진행한 것</b><span style="font-size:11px;color:var(--ink-mute)">'+d.done.length+'건</span></div><div id="dfc-done" style="display:none;padding-top:8px">'+
@@ -5479,6 +5484,7 @@ async function renderDesign(){
           var sentBadge=it.sent?'<span style="font-size:10px;color:var(--reach,#8ab4f8);border:1px solid var(--reach,#8ab4f8);border-radius:5px;padding:1px 6px;margin-left:6px">전송됨</span>':(stu?'':'<span style="font-size:10px;color:var(--ink-mute);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-left:6px">미전송</span>');
           html+='<div class="card" style="margin-bottom:8px;padding:12px 14px">'+
             '<div style="display:flex;align-items:center;gap:10px">'+
+              (stu?'':'<input type="checkbox" class="di-chk" data-id="'+it.id+'" onclick="event.stopPropagation();diSelChange()" style="width:16px;height:16px;cursor:pointer;flex:none">')+
               '<div style="flex:1;cursor:pointer" onclick="toggleDesignDetail('+it.id+')"><span style="font-size:10px;color:var(--ink-mute);border:1px solid var(--line-soft,rgba(234,243,238,.1));border-radius:5px;padding:1px 6px;margin-right:7px">'+esc(it.area||'')+'</span><b style="font-size:13px;color:var(--ink);font-weight:500">'+esc(it.subject||'')+' · '+esc(it.title||'')+'</b>'+appBadge+sentBadge+'</div>'+
               (stu?'<span style="font-size:11px;color:'+col+'">'+esc(it.status||'')+'</span>':'<select onchange="updateDesignStatus('+it.id+',this.value)" style="background:var(--panel-2);border:1px solid '+col+';color:'+col+';border-radius:6px;padding:3px 6px;font-size:11px">'+opts+'</select>')+
               (stu?'':'<button onclick="delDesignItem('+it.id+')" title="이 활동 삭제" style="padding:3px 8px;background:transparent;color:var(--ink-mute);border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1;cursor:pointer">×</button>')+
@@ -5512,6 +5518,7 @@ async function renderDesign(){
   } else { html+='<div style="color:var(--ink-mute);padding:12px">—</div>'; }
   body.innerHTML=html;
   try{ if(window.cbMount)cbMount(); }catch(_){}
+  if(window._role!=='stu'){ try{ loadObs(s.id); }catch(_){} try{ loadComp(s.id); }catch(_){} }
 }
 window.dfold=function(id){var c=document.getElementById('dfc-'+id);var a=document.getElementById('dfa-'+id);if(c){var open=c.style.display!=='none';c.style.display=open?'none':'block';if(a)a.textContent=open?'▸':'▾';}};
 
@@ -5538,6 +5545,85 @@ window.delAllDesign=async function(){
   if(d.error){ alert('삭제 실패: '+d.error.message); return; }
   if(window.toast)toast(n+'건 삭제되었습니다');
   renderDesign(); if(window.renderTopics)renderTopics();
+};
+// ── 필요 역량 (서버 자동 생성 → 컨설턴트 확인·수정) ──
+window.loadComp=async function(sid){
+  var p=document.getElementById('comp-panel'); if(!p||!sb)return;
+  var r=await sb.from('student_metrics').select('payload,measured_at').eq('student_id',sid).eq('metric_type','career_competencies').order('measured_at',{ascending:false}).limit(1);
+  var pl=(r.data&&r.data[0]&&r.data[0].payload)||null; var items=(pl&&Array.isArray(pl.items))?pl.items:[];
+  window._compItems=items.map(function(c){return {name:c.name||'',desc:c.desc||''};});
+  var src=pl?(pl.source==='consultant'?'컨설턴트 확정':'AI 자동 생성 · 확인 필요'):'';
+  var h='<div style="font-size:12px;color:var(--gold,#3182f6);font-weight:700;margin-bottom:4px">필요 역량 <span style="font-weight:400;color:var(--ink-mute)">· 진로에서 뽑은 역량이며, 이후 탐구 설계의 기준이 됩니다'+(src?' · '+src:'')+'</span></div>';
+  if(r.error) h+='<div style="font-size:11px;color:var(--risk)">불러오기 실패: '+esc(r.error.message)+'</div>';
+  if(!items.length) h+='<div style="font-size:11px;color:var(--ink-mute);margin-bottom:6px">아직 없습니다. [AI 진로 징검다리 생성]을 하면 자동으로 만들어지며, 직접 추가할 수도 있습니다.</div>';
+  h+='<div id="comp-rows"></div><div style="display:flex;gap:6px;margin-top:6px"><button onclick="compAdd()" style="padding:4px 11px;background:transparent;color:var(--gold,#3182f6);border:1px solid var(--gold,#3182f6);border-radius:6px;font-size:11px;cursor:pointer">+ 역량 추가</button><button onclick="compSave()" style="padding:4px 12px;background:var(--gold);color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">확인·저장</button><span id="comp-msg" style="font-size:11px;color:var(--ink-mute);align-self:center"></span></div>';
+  p.innerHTML=h; compDraw();
+};
+window.compDraw=function(){
+  var b=document.getElementById('comp-rows'); if(!b)return;
+  b.innerHTML=(window._compItems||[]).map(function(c,i){
+    return '<div style="display:flex;gap:6px;margin-bottom:5px"><input value="'+esc(c.name)+'" maxlength="30" oninput="_compItems['+i+'].name=this.value" placeholder="역량명" style="width:150px;padding:5px 7px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:12px"><input value="'+esc(c.desc)+'" maxlength="120" oninput="_compItems['+i+'].desc=this.value" placeholder="설명(한 줄)" style="flex:1;padding:5px 7px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:12px"><button onclick="compDel('+i+')" title="삭제" style="padding:1px 8px;background:transparent;color:var(--ink-mute);border:1px solid var(--line);border-radius:6px;font-size:12px;cursor:pointer">×</button></div>';
+  }).join('');
+};
+window.compAdd=function(){ window._compItems=window._compItems||[]; if(window._compItems.length>=5){alert('역량은 최대 5개입니다.');return;} window._compItems.push({name:'',desc:''}); compDraw(); };
+window.compDel=function(i){ window._compItems.splice(i,1); compDraw(); };
+window.compSave=async function(){
+  var s=_obsStu(); if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
+  var items=(window._compItems||[]).map(function(c){return {name:(c.name||'').trim(),desc:(c.desc||'').trim()};}).filter(function(c){return c.name;}).slice(0,5);
+  if(!items.length){alert('역량을 1개 이상 입력하세요.');return;}
+  var ins=await sb.from('student_metrics').insert({student_id:s.id,metric_type:'career_competencies',payload:{items:items,source:'consultant',confirmed:true,at:new Date().toISOString()}});
+  var m=document.getElementById('comp-msg');
+  if(ins.error){ if(m){m.style.color='var(--risk)';m.textContent='저장 실패: '+ins.error.message;} return; }
+  if(window.toast)toast('역량이 저장되었습니다'); loadComp(s.id);
+};
+// ── 선택 삭제 ──
+window.diSelChange=function(){
+  var all=document.querySelectorAll('.di-chk'); var n=0; all.forEach(function(c){ if(c.checked)n++; });
+  var b=document.getElementById('di-delsel'); if(b){ b.textContent='선택 삭제 ('+n+')'; b.disabled=!n; b.style.opacity=n?'1':'.45'; }
+  var a=document.getElementById('di-all'); if(a)a.checked=(all.length>0&&n===all.length);
+};
+window.diSelAll=function(on){ document.querySelectorAll('.di-chk').forEach(function(c){c.checked=on;}); diSelChange(); };
+window.delSelectedDesign=async function(){
+  if(!sb)return;
+  var ids=[]; document.querySelectorAll('.di-chk:checked').forEach(function(c){ ids.push(Number(c.getAttribute('data-id'))); });
+  if(!ids.length){ alert('삭제할 항목을 선택하세요.'); return; }
+  if(!confirm('선택한 활동 설계 '+ids.length+'건을 삭제할까요?\n\n연결된 학생 제출물·차시 기록도 함께 삭제됩니다. (복구 불가)'))return;
+  try{ await sb.from('design_steps').delete().in('design_item_id',ids); }catch(e){}
+  var d=await sb.from('design_items').delete().in('id',ids);
+  if(d.error){ alert('삭제 실패: '+d.error.message); return; }
+  if(window.toast)toast(ids.length+'건 삭제되었습니다');
+  renderDesign(); if(window.renderTopics)renderTopics();
+};
+// ── 컨설턴트 관찰 (학원 직원만 열람·입력, 학생 비공개) ──
+function _obsStu(){ return (window._designTrack==='goip')?(window._gactive||null):window._activeStudent; }
+window.loadObs=async function(sid){
+  var p=document.getElementById('obs-panel'); if(!p||!sb)return;
+  var r=await sb.from('consultant_observations').select('id,note,observed_at').eq('student_id',sid).order('observed_at',{ascending:false}).order('id',{ascending:false}).limit(30);
+  var rows=r.data||[];
+  var h='<div style="font-size:12px;color:var(--gold,#3182f6);font-weight:700;margin-bottom:4px">컨설턴트 관찰 <span style="font-weight:400;color:var(--ink-mute)">· 학생에게 보이지 않으며, 개성 제안의 근거로 쓰입니다</span></div>';
+  if(r.error){ h+='<div style="font-size:11px;color:var(--risk)">불러오기 실패: '+esc(r.error.message)+'</div>'; }
+  h+='<div style="display:flex;gap:6px;margin:6px 0 8px"><input type="date" id="obs-date" value="'+new Date().toISOString().slice(0,10)+'" style="background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-size:11px"><textarea id="obs-note" rows="2" maxlength="2000" placeholder="예: 수업 중 어려운 개념을 친구에게 쉬운 예로 다시 설명해 줌 (관찰한 사실 위주로)" style="flex:1;padding:6px 8px;background:var(--panel-2);border:1px solid var(--line);border-radius:7px;color:var(--ink);font-size:12px;resize:vertical"></textarea><button onclick="addObs()" style="padding:4px 12px;background:var(--gold);color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;align-self:flex-start">저장</button></div>';
+  if(rows.length){
+    h+=rows.map(function(o){ return '<div style="display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.6;color:var(--ink-dim);padding:4px 0;border-top:1px solid var(--line-soft,rgba(234,243,238,.06))"><span class="mono" style="color:var(--ink-mute);flex:none">'+esc(o.observed_at||'')+'</span><span style="flex:1;white-space:pre-line">'+esc(o.note)+'</span><button onclick="delObs('+o.id+')" title="삭제" style="padding:1px 7px;background:transparent;color:var(--ink-mute);border:1px solid var(--line);border-radius:6px;font-size:12px;cursor:pointer">×</button></div>'; }).join('');
+  } else if(!r.error){ h+='<div style="font-size:11px;color:var(--ink-mute)">아직 입력된 관찰이 없습니다.</div>'; }
+  p.innerHTML=h;
+};
+window.addObs=async function(){
+  var s=_obsStu(); if(!s||!sb){alert('먼저 학생을 선택하세요.');return;}
+  var note=(document.getElementById('obs-note').value||'').trim(); if(!note){alert('관찰 내용을 입력하세요.');return;}
+  var dt=document.getElementById('obs-date').value||null;
+  var row={student_id:s.id,academy_id:(s.academy_id||window._acadId||null),note:note.slice(0,2000)}; if(dt)row.observed_at=dt;
+  var ins=await sb.from('consultant_observations').insert(row);
+  if(ins.error){ alert('저장 실패: '+ins.error.message); return; }
+  if(window.toast)toast('관찰이 저장되었습니다');
+  loadObs(s.id);
+};
+window.delObs=async function(id){
+  var s=_obsStu(); if(!sb||!s)return;
+  if(!confirm('이 관찰 기록을 삭제할까요?'))return;
+  var d=await sb.from('consultant_observations').delete().eq('id',id);
+  if(d.error){ alert('삭제 실패: '+d.error.message); return; }
+  loadObs(s.id);
 };
 window.toggleDesignDetail=function(id){var e=document.getElementById('di-det-'+id);if(e)e.style.display=e.style.display==='none'?'block':'none';};
 window.dlActivity=async function(path,name){
