@@ -904,7 +904,7 @@
           </div>
           <div>
             <h3 class="list-title" data-b2c="등록한 자녀" style="font-size:14px;color:var(--ink);margin:2px 0 12px"><span class="lt-text">수강생 목록</span> <span id="st-count" class="mono" style="font-size:12px;color:var(--lime)">0</span></h3>
-            <div id="st-list" style="display:flex;flex-direction:column;gap:10px"><div style="color:var(--ink-mute)">로그인 후 표시됩니다.</div></div>
+            <div id="st-filter"></div><div id="stu-prog"></div><div id="st-list" style="display:flex;flex-direction:column;gap:10px"><div style="color:var(--ink-mute)">로그인 후 표시됩니다.</div></div>
           </div>
         </div>
       </section>
@@ -3371,6 +3371,9 @@ async function loadStudents(){
   const {data,error}=await _q.order('created_at',{ascending:false});
   if(error){list.innerHTML='<div style="color:var(--risk)">'+esc(error.message)+'</div>';return;}
   window._students=data||[];
+  await loadConsultClassMap();
+  var _vis=window._conAll?window._students:window._students.filter(function(s){return window._conIds[s.id];});
+  var _fl=document.getElementById('st-filter'); if(_fl)_fl.innerHTML=stFilterHtml(_vis.length,window._students.length);
   // 학생별 로그인 아이디 매핑 (student_accounts)
   try{
     var ids=window._students.map(function(s){return s.id;});
@@ -3378,11 +3381,11 @@ async function loadStudents(){
       window._stuAcct={};(acc.data||[]).forEach(function(a){window._stuAcct[a.student_id]=a;});}
   }catch(e){window._stuAcct={};}
   await loadIVStatus(window._students.map(function(s){return s.id;}));
-  var _sc=document.getElementById('st-count'); if(_sc)_sc.textContent=window._students.length;
+  var _sc=document.getElementById('st-count'); if(_sc)_sc.textContent=_vis.length;
   renderHomeKPI(); populateIntakePicker(); if(window.fillStudentPickers)fillStudentPickers();
-  if(!window._students.length){list.innerHTML='<div style="color:var(--ink-mute);padding:14px">'+(window._isB2C?'등록된 자녀가 없습니다. 좌측에서 등록하세요.':'등록된 학생이 없습니다. 좌측에서 등록하세요.')+'</div>';return;}
+  if(!_vis.length){list.innerHTML='<div style="color:var(--ink-mute);padding:14px">'+(window._isB2C?'등록된 자녀가 없습니다. 좌측에서 등록하세요.':(window._students.length?'컨설팅반에 배정된 학생이 없습니다. [전체 보기]에서 학생을 컨설팅반에 추가하세요.':'등록된 학생이 없습니다. 좌측에서 등록하세요.'))+'</div>';return;}
   var order=['고3','고2','고1','N수','미지정'];
-  var g={}; window._students.forEach(function(s){var k=s.grade||'미지정';(g[k]=g[k]||[]).push(s);});
+  var g={}; _vis.forEach(function(s){var k=s.grade||'미지정';(g[k]=g[k]||[]).push(s);});
   var actId=window._activeStudent?window._activeStudent.id:'';
   var out=order.filter(function(k){return g[k];}).map(function(k){
     var rows=g[k].map(function(s){
@@ -3396,6 +3399,7 @@ async function loadStudents(){
         '<div><div style="font-weight:700;color:var(--ink);font-size:13px">'+esc(s.name||'-')+idBadge+ivBadgeHtml(s.id)+(on?' <span style="font-size:10px;color:var(--lime)">● 활성</span>':'')+'</div>'+
         '<div style="font-size:11px;color:var(--ink-dim);margin-top:2px">'+esc(s.school||'')+(s.target_univ?' · '+esc(s.target_univ)+' '+esc(s.target_major||''):'')+(s.career?' · 진로:'+esc(s.career):'')+'</div></div>'+
         '<div style="display:flex;gap:5px" onclick="event.stopPropagation()">'+
+          (window._conAll&&!window._conIds[s.id]?'<button onclick="addToConClass(\''+s.id+'\')" style="padding:5px 9px;background:var(--lime);color:#fff;border:1px solid var(--lime);border-radius:6px;font-size:11px;font-weight:700;cursor:pointer">컨설팅반 추가</button>':'')+
           '<button onclick="editStudent(\''+s.id+'\')" style="padding:5px 9px;background:transparent;color:var(--ink-dim);border:1px solid var(--line);border-radius:6px;font-size:11px;cursor:pointer">수정</button>'+
           acctBtn+
           '<button onclick="delStudent(\''+s.id+'\')" style="padding:5px 8px;background:transparent;color:var(--ink-mute);border:1px solid var(--line);border-radius:6px;font-size:11px;cursor:pointer">삭제</button>'+
@@ -3404,7 +3408,92 @@ async function loadStudents(){
     return '<div style="margin-bottom:10px"><div onclick="toggleFolder(\''+k+'\')" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:11px 14px"><span id="arrow-'+k+'" style="color:var(--gold,#3182f6)">▾</span><b style="color:var(--ink);font-size:13px">'+esc(k)+'</b><span style="font-size:11px;color:var(--ink-mute)">'+g[k].length+'명</span></div><div id="fold-'+k+'" style="display:block">'+rows+'</div></div>';
   }).join('');
   list.innerHTML=out;
+  var _pb=document.getElementById('stu-prog'); if(_pb&&!_pb.innerHTML&&window._activeStudent&&_vis.some(function(s){return s.id===window._activeStudent.id;}))showStuProgress(window._activeStudent.id);
 }
+/* ===== 컨설팅반 학생 필터 + 학생별 컨설팅 진행현황 ===== */
+window._conAll=false; window._conIds={}; window._conClassId=null;
+async function loadConsultClassMap(){
+  window._conIds={}; window._conClassId=null; window._conClassName={};
+  try{
+    var cr=await sb.from('academy_classes').select('id,name,subject,academy_id');
+    var cls=(cr.data||[]).filter(function(c){return c.subject==='컨설팅'||/컨설팅/.test(c.name||'');});
+    if(!cls.length)return;
+    var byId={}; cls.forEach(function(c){byId[c.id]=c;});
+    var pick=cls.filter(function(c){return c.name==='컨설팅반';})[0]||cls[0]; window._conClassId=pick.id; window._conClassAcad=pick.academy_id;
+    var er=await sb.from('student_enrollments').select('student_id,class_id').in('class_id',cls.map(function(c){return c.id;}));
+    (er.data||[]).forEach(function(e){ window._conIds[e.student_id]=1; (window._conClassName[e.student_id]=window._conClassName[e.student_id]||[]).push(byId[e.class_id].name); });
+    (window._students||[]).forEach(function(s){ if(s.class_id&&byId[s.class_id]){ window._conIds[s.id]=1; var a=(window._conClassName[s.id]=window._conClassName[s.id]||[]); if(a.indexOf(byId[s.class_id].name)<0)a.push(byId[s.class_id].name); } });
+  }catch(e){}
+}
+function stFilterHtml(shown,total){
+  var on='background:var(--lime);color:#fff;border:1px solid var(--lime)', off='background:transparent;color:var(--ink-dim);border:1px solid var(--line)';
+  return '<div style="display:flex;align-items:center;gap:6px;margin:0 0 10px;flex-wrap:wrap">'+
+    '<button onclick="setConAll(false)" style="padding:5px 12px;border-radius:14px;font-size:11.5px;font-weight:700;cursor:pointer;'+(window._conAll?off:on)+'">컨설팅반 '+Object.keys(window._conIds).filter(function(id){return (window._students||[]).some(function(s){return s.id===id;});}).length+'</button>'+
+    '<button onclick="setConAll(true)" style="padding:5px 12px;border-radius:14px;font-size:11.5px;font-weight:700;cursor:pointer;'+(window._conAll?on:off)+'">전체 보기 '+total+'</button>'+
+    '<span style="font-size:10.5px;color:var(--ink-mute)">'+(window._conAll?'학생 카드의 [컨설팅반 추가]로 수업반에 배정하면 컨설팅반 목록에 표시됩니다.':'수업반이 컨설팅반인 학생만 표시합니다. 신규 등록 학생은 [전체 보기]에서 배정하세요.')+'</span></div>';
+}
+function setConAll(v){ window._conAll=!!v; loadStudents(); }
+async function addToConClass(id){
+  if(!sb||!window._conClassId)return alert('컨설팅 수업반이 없습니다. 수업반 관리에서 과목이 "컨설팅"인 반을 먼저 만들어 주세요.');
+  var r=await sb.from('student_enrollments').insert({academy_id:window._conClassAcad,student_id:id,class_id:window._conClassId});
+  if(r.error)return alert('배정 실패: '+r.error.message);
+  loadStudents();
+}
+function _d(x){return x?String(x).slice(0,10):'';}
+async function showStuProgress(id){
+  var box=document.getElementById('stu-prog'); if(!box||!sb||!id)return;
+  var s=(window._students||[]).find(function(x){return x.id===id;}); if(!s){box.innerHTML='';return;}
+  window._progFor=id;
+  box.innerHTML='<div style="padding:14px;color:var(--ink-mute);font-size:12px">'+esc(s.name||'')+' 학생 컨설팅 진행현황을 불러오는 중…</div>';
+  var q=function(p){return p.then(function(r){return r.data||[];}).catch(function(){return [];});};
+  var res=await Promise.all([
+    q(sb.from('student_records').select('id,doc_type,uploaded_at').eq('student_id',id)),
+    q(sb.from('student_metrics').select('metric_type,measured_at').eq('student_id',id).in('metric_type',['naesin','comp5','qual4','univ_reco','curri','course_confirmed','course_roadmap','career_match','career_competencies','design','design_career']).order('measured_at',{ascending:false}).limit(300)),
+    q(sb.from('consultations').select('id,kind,consult_type,created_at').eq('student_id',id).order('created_at',{ascending:false})),
+    q(sb.from('design_items').select('id,sem,status,approved,submission,submitted_at').eq('student_id',id)),
+    q(sb.from('perf_submissions').select('id,status').eq('student_id',id)),
+    q(sb.from('interview_sets').select('id,status,created_at').eq('student_id',id)),
+    q(sb.from('consultant_observations').select('id,observed_at').eq('student_id',id).order('observed_at',{ascending:false}))
+  ]);
+  if(window._progFor!==id)return;
+  var rec=res[0], met=res[1], con=res[2], di=res[3], ps=res[4], ivs=res[5], obs=res[6];
+  var M={}; met.forEach(function(m){ if(!M[m.metric_type])M[m.metric_type]=m.measured_at; });
+  var diSub=di.filter(function(x){return x.submission||x.submitted_at;}).length, diOk=di.filter(function(x){return x.approved;}).length;
+  var psDone=ps.filter(function(x){return /complete|submitted|완료|제출/i.test(x.status||'');}).length;
+  var ivN=(window._stuIV||{})[id]||0;
+  var steps=[
+    {n:'학생 자료 입력',v:'intake',st:(rec.length&&M.naesin)?2:((rec.length||M.naesin)?1:0),t:'생기부 '+rec.length+'건 · 성적 '+(M.naesin?'입력':'미입력')+(ivN?' · 인터뷰 '+ivN:' · 인터뷰 미작성'),d:_d(M.naesin)||_d((rec[0]||{}).uploaded_at)},
+    {n:'상담 기록',v:'consult',st:con.length?2:0,t:con.length?con.length+'건 · 최근 '+esc(con[0].consult_type||con[0].kind||'상담'):'기록 없음',d:_d((con[0]||{}).created_at)},
+    {n:'학생 진단',v:'diag',st:M.comp5?2:0,t:M.comp5?'역량 진단 완료':'미진단',d:_d(M.comp5)},
+    {n:'합격 역설계',v:'arche',st:M.univ_reco?2:0,t:M.univ_reco?'지원 후보 산출됨':'미생성',d:_d(M.univ_reco)},
+    {n:'이수과목 검증',v:'curri',st:M.curri?2:(M.course_confirmed?1:0),t:M.curri?'검증 완료':(M.course_confirmed?'선택과목 확정(검증 전)':'미검증'),d:_d(M.curri||M.course_confirmed)},
+    {n:'성장 로드맵',v:'roadmap',st:M.course_roadmap?2:0,t:M.course_roadmap?'로드맵 생성됨':'미생성',d:_d(M.course_roadmap)},
+    {n:'진로 징검다리',v:'sr',st:di.length?(diSub||diOk?2:1):0,t:di.length?'항목 '+di.length+' · 제출 '+diSub+' · 승인 '+diOk:'미설계',d:''},
+    {n:'수행평가 도우미',v:'perf',st:ps.length?(psDone?2:1):0,t:ps.length?'배정 '+ps.length+' · 완료 '+psDone:'배정 없음',d:''},
+    {n:'면접 준비',v:'iv',st:ivs.length?2:0,t:ivs.length?'질문 세트 '+ivs.length+'건':'미생성',d:_d((ivs[0]||{}).created_at)}
+  ];
+  var done=steps.filter(function(x){return x.st===2;}).length, next=steps.filter(function(x){return x.st<2;})[0];
+  var chip=function(st){return st===2?'<span style="font-size:10px;font-weight:700;color:#fff;background:var(--safe,#12b76a);border-radius:9px;padding:1px 8px">완료</span>':st===1?'<span style="font-size:10px;font-weight:700;color:#fff;background:var(--reach,#f79009);border-radius:9px;padding:1px 8px">진행</span>':'<span style="font-size:10px;font-weight:700;color:var(--ink-mute);border:1px solid var(--line);border-radius:9px;padding:1px 8px">미시작</span>';};
+  var cards=steps.map(function(x,i){
+    return '<div onclick="goView(\''+x.v+'\')" title="이 단계로 이동" style="cursor:pointer;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12px;color:var(--ink)">'+(i+1)+'. '+x.n+'</b>'+chip(x.st)+'</div>'+
+      '<div style="font-size:11.5px;color:var(--ink-dim);margin-top:5px;line-height:1.5">'+x.t+'</div>'+
+      (x.d?'<div style="font-size:10.5px;color:var(--ink-mute);margin-top:2px">'+x.d+'</div>':'')+'</div>';
+  }).join('');
+  var pct=Math.round(done/steps.length*100);
+  var con2=(window._conClassName||{})[id];
+  box.innerHTML='<div style="background:var(--panel-2);border:1px solid var(--lime);border-radius:12px;padding:14px 16px;margin:0 0 14px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">'+
+      '<div><div style="font-size:15px;font-weight:800;color:var(--ink)">'+esc(s.name||'-')+' <span style="font-size:12px;font-weight:600;color:var(--ink-dim)">'+esc(s.grade||'')+(s.school?' · '+esc(s.school):'')+'</span></div>'+
+      '<div style="font-size:11.5px;color:var(--ink-dim);margin-top:3px">'+(s.target_univ?'목표 '+esc(s.target_univ)+' '+esc(s.target_major||''):'목표 대학 미입력')+(s.career?' · 진로 '+esc(s.career):'')+(con2&&con2.length?' · 수업반 '+esc(con2.join(', ')):'')+'</div></div>'+
+      '<button onclick="document.getElementById(\'stu-prog\').innerHTML=\'\';window._progFor=null" style="padding:4px 10px;background:transparent;color:var(--ink-mute);border:1px solid var(--line);border-radius:6px;font-size:11px;cursor:pointer">닫기</button></div>'+
+    '<div style="display:flex;align-items:center;gap:10px;margin:12px 0 10px"><div style="flex:1;height:8px;background:var(--line);border-radius:5px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:var(--lime)"></div></div><b style="font-size:12px;color:var(--ink)">'+done+'/'+steps.length+' 단계 완료</b></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">'+cards+'</div>'+
+    '<div style="font-size:11.5px;color:var(--ink-dim);margin-top:10px">'+(next?'<b>다음 단계</b> · '+esc(next.n)+' ('+(next.st===1?'진행 중':'미시작')+')':'모든 단계가 완료되었습니다.')+(obs.length?' · 컨설턴트 관찰 '+obs.length+'건':'')+'</div></div>';
+  try{box.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}
+}
+window.showStuProgress=showStuProgress; window.setConAll=setConAll; window.addToConClass=addToConClass;
+
 async function createStudentAccount(id,code){
   if(!sb)return;
   var sess=(await sb.auth.getSession()).data.session; if(!sess)return alert('로그인 필요');
@@ -4247,6 +4336,7 @@ function selectStudent(id){
   const s=(window._students||[]).find(x=>x.id===id); if(!s)return;
   window._activeStudent=s;
   var td=document.getElementById('topbar-student'); if(td)td.value=id;
+  if(window.showStuProgress&&document.getElementById('stu-prog')&&(document.getElementById('v-students')||{classList:{contains:function(){return false;}}}).classList.contains('on'))showStuProgress(id);
   // 현재 보고 있는 화면만 새 학생 데이터로 1회 재렌더(전 패널 중복 렌더 → 깜빡임/멈춤 방지)
   if(window._curView && window.goView){ goView(window._curView); }
   else { var sv=document.getElementById('v-students'); if(sv&&sv.classList.contains('on')&&window.loadStudents)loadStudents(); if(window.refreshIntake)refreshIntake(); }
