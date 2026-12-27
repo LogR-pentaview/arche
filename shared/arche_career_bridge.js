@@ -73,6 +73,21 @@
   async function listProfiles(){ var r=await window.sb.from('career_profile').select('*').eq('academy_id',acadId()).order('updated_at',{ascending:false}); return (r&&r.data)||[]; }
   async function listReports(sid){ var r=await window.sb.from('career_report').select('*').eq('student_id',sid).order('created_at',{ascending:false}); return (r&&r.data)||[]; }
   async function listAllReports(){ var r=await window.sb.from('career_report').select('*').eq('academy_id',acadId()).order('updated_at',{ascending:false}); return (r&&r.data)||[]; }
+  // 학생부 인터뷰(student_setech, source=interview) — 학생부 입력 화면에서 저장된 인터뷰를 학생별로 묶어 반환
+  async function listSetechInterviews(ids){
+    ids=(ids||[]).filter(Boolean).slice(0,300); if(!ids.length)return [];
+    var r=await window.sb.from('student_setech').select('id,student_id,area,subject,text,extracted_at').eq('source','interview').in('student_id',ids).order('extracted_at',{ascending:true});
+    var by={}, out=[]; ((r&&r.data)||[]).forEach(function(x){ if(!by[x.student_id]){ by[x.student_id]={student_id:x.student_id,items:[],last:''}; out.push(by[x.student_id]); } by[x.student_id].items.push(x); if(String(x.extracted_at||'')>by[x.student_id].last)by[x.student_id].last=String(x.extracted_at||''); });
+    return out;
+  }
+  // 학생부 인터뷰 → 설계도 빌더가 쓰는 프로필 형태(영역별 답변)
+  function ivProfile(g){
+    var by={}; g.items.forEach(function(x){ var k=x.area||'기타'; by[k]=(by[k]?by[k]+'\n':'')+(x.text||''); });
+    var ans={}; Object.keys(by).forEach(function(k){ ans[k]=by[k].slice(0,1500); });
+    if(by['진로'])ans.q_interest=by['진로'].slice(0,600);
+    var stu=null; (window._students||[]).forEach(function(s){ if((s.id||s.student_id)===g.student_id)stu=s; }); if(!stu&&window._activeStudent&&window._activeStudent.id===g.student_id)stu=window._activeStudent;
+    return {student_id:g.student_id, field:(stu&&(stu.target_major||stu.career))||'', answers:ans, _from:'setech'};
+  }
   async function saveProfile(sid, field, answers){ return window.sb.rpc('save_career_profile',{p_academy:acadId(),p_student:sid,p_field:field||null,p_answers:answers}); }
   async function assignWorksheet(sid, title, questions, topic, field){ return window.sb.rpc('assign_career_worksheet',{p_academy:acadId(),p_student:sid,p_title:title||null,p_questions:questions,p_topic:topic||null,p_field:field||null}); }
   async function submitAnswers(sid, reportId, topic, field, answers){ return window.sb.rpc('save_career_report',{p_academy:acadId(),p_student:sid,p_report_id:reportId,p_topic:topic||null,p_field:field||null,p_answers:answers}); }
@@ -350,14 +365,27 @@
       profiles=profiles.filter(function(p){return p.student_id===_act.id;}); reports=reports.filter(function(r){return r.student_id===_act.id;}); }
     // [정합성] 대입(dae)/고입(goip) 메뉴별로 해당 track 학생만 표시 (학생 학년 기준)
     if(_track){ profiles=profiles.filter(function(p){ return gradeLevel(grades[p.student_id])===_track; }); reports=reports.filter(function(r){ return gradeLevel(grades[r.student_id])===_track; }); }
+    // 학생부 인터뷰(학생부 입력 화면 저장분)도 "인터뷰 완료" 목록에 함께 표시
+    var ivs=[];
+    try{ ivs=await listSetechInterviews((_act&&_act.id)?[_act.id]:(window._students||[]).map(function(s){return s.id||s.student_id;})); }catch(_e){ ivs=[]; }
+    if(_track){ ivs=ivs.filter(function(g){ return gradeLevel(grades[g.student_id])===_track; }); }
     host.innerHTML='';
     host.appendChild(el('<div class="sect">① 인터뷰 완료 — 맞춤 설계도 보내기</div>'));
-    if(!profiles.length){ host.appendChild(el('<div class="empty">아직 인터뷰를 완료한 학생이 없습니다.</div>')); }
+    if(!profiles.length&&!ivs.length){ host.appendChild(el('<div class="empty">아직 인터뷰를 완료한 학생이 없습니다.</div>')); }
     else profiles.forEach(function(p){
       var c=el('<div class="card"><div class="nm">'+esc(names[p.student_id]||'학생')+(grades[p.student_id]?' <span class="tp" style="display:inline">· '+esc(effGrade(grades[p.student_id]))+(effGrade(grades[p.student_id])!==grades[p.student_id]?' (현 '+esc(grades[p.student_id])+')':'')+'</span>':'')+'</div><div class="tp">관심 분야: '+esc(p.field||'-')+(p.answers&&p.answers.topic_want?(' · 원하는 주제: '+esc(p.answers.topic_want)):'')+'</div></div>');
       var row=el('<div class="row"></div>');
       var vb=el('<button class="act gh">인터뷰 보기</button>'); vb.addEventListener('click',function(){ openInterview(p, names[p.student_id]); });
       var bb=el('<button class="act gd">🤖 AI 설계도·전달</button>'); bb.addEventListener('click',function(){ openBuilder(container, p, names[p.student_id], grades[p.student_id]); });
+      row.appendChild(vb); row.appendChild(bb); c.appendChild(row); host.appendChild(c);
+    });
+    ivs.forEach(function(g){
+      var nm=names[g.student_id]||'학생', gr=grades[g.student_id]; var cnt={}; g.items.forEach(function(x){ var k=x.area||'기타'; cnt[k]=(cnt[k]||0)+1; });
+      var chips=Object.keys(cnt).map(function(k){return k+' '+cnt[k];}).join(' · ');
+      var c=el('<div class="card"><div class="nm">'+esc(nm)+(gr?' <span class="tp" style="display:inline">· '+esc(effGrade(gr))+'</span>':'')+'<span class="badge b-sent">학생부 인터뷰</span></div><div class="tp">'+g.items.length+'건 · '+esc(chips)+' · 최근 저장 '+esc(String(g.last||'').slice(0,10))+'</div></div>');
+      var row=el('<div class="row"></div>');
+      var vb=el('<button class="act gh">인터뷰 보기</button>'); vb.addEventListener('click',function(){ openSetechInterview(g, nm); });
+      var bb=el('<button class="act gd">🤖 AI 설계도·전달</button>'); bb.addEventListener('click',function(){ openBuilder(container, ivProfile(g), nm, gr); });
       row.appendChild(vb); row.appendChild(bb); c.appendChild(row); host.appendChild(c);
     });
     host.appendChild(el('<div class="sect">② 제출된 탐구보고서 — 평가·회신</div>'));
@@ -368,6 +396,11 @@
       var row=el('<div class="row"></div>'); var cb=el('<button class="act pri">보고서 · AI 평가 · 회신</button>'); cb.addEventListener('click',function(){ openReview(container, r, names[r.student_id], grades[r.student_id]); });
       row.appendChild(cb); c.appendChild(row); host.appendChild(c);
     });
+  }
+  function openSetechInterview(g, name){
+    var ov=ovOpen(); var h='<div class="acb"><div class="card"><h2 style="margin:0 0 8px">'+esc(name||'학생')+' · 학생부 인터뷰</h2>';
+    g.items.forEach(function(x){ if(x.text&&String(x.text).length){ h+='<div class="qa"><div class="q">'+esc(x.area||'기타')+(x.subject&&x.subject!=='인터뷰'&&x.subject!==x.area?' · '+esc(x.subject):'')+'</div><div class="a">'+esc(x.text)+'</div></div>'; } });
+    ov.querySelector('.bd').innerHTML=h+'</div></div>';
   }
   function openInterview(p, name){
     var ov=ovOpen(); var a=p.answers||{}; var h='<div class="acb"><div class="card"><h2 style="margin:0 0 8px">'+esc(name||'학생')+' · 진로 인터뷰</h2>';
