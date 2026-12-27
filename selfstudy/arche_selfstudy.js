@@ -13,6 +13,8 @@
   'use strict';
   var SUBJ = ['국어', '수학', '영어', '과학', '사회', '기타'];
   var STATE = { focus: ['학습 중', 'ok'], distracted: ['이탈 의심', 'no'], drowsy: ['졸음 의심', 'no'], away: ['자리 비움·휴식', 'gr'] };
+  var ATTL = { present: ['출석', 'ok'], late: ['지각', 'no'], early: ['조퇴', 'gr'], absent: ['결석', 'no'] };
+  function attChip(st, src) { var a = ATTL[st]; return a ? '<span class="chip ' + a[1] + '">' + a[0] + (src === 'manual' ? ' · 선생님 확인' : '') + '</span>' : '<span class="chip gr">출석 미확인</span>'; }
   function fmtDur(sec) { sec = Math.max(0, sec | 0); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + '시간 ' + m + '분' : m + '분'; }
   function fmtClock(sec) { sec = Math.max(0, sec | 0); function z(n) { return (n < 10 ? '0' : '') + n; } return z(Math.floor(sec / 3600)) + ':' + z(Math.floor(sec % 3600 / 60)) + ':' + z(sec % 60); }
   var BUCKET = 'selfstudy-media';
@@ -776,6 +778,8 @@
     var box = document.getElementById('ss-live'); if (!box) { stopLive(); return; }
     var r = await sbc().rpc('ss_live'); if (r.error) { box.innerHTML = '<div class="empty">불러오지 못했습니다: ' + esc(r.error.message) + '</div>'; return; }
     var rows = r.data || [], ids = rows.map(function (x) { return x.student_id; });
+    var attM = {}; try { var ar = await sbc().rpc('ss_att_today'); (ar.data || []).forEach(function (a) { attM[a.student_id] = a; }); } catch (e) {}
+    rows.forEach(function (x) { x.att = attM[x.student_id] || null; });
     var logs = {}, qopen = [];
     if (ids.length) {
       var since = new Date(Date.now() - 3600000).toISOString();
@@ -802,6 +806,7 @@
     o += '<div class="kg"><div class="kp"><span>자습 중</span><b>' + on.length + '명</b><small>' + (rest ? '휴식 ' + rest + '명 포함' : '참여 ' + rows.length + '명 중') + '</small></div>'
       + '<div class="kp"><span>평균 자세 유지율</span><b style="color:#0B7A6B">' + (avg == null ? '-' : avg + '%') + '</b><small>오늘 전체 자습 대비</small></div>'
       + '<div class="kp"><span>이탈·졸음 경고</span><b style="color:' + (warn.length ? '#c2410c' : '#12a150') + '">' + warn.length + '명</b><small>5분 이상 지속</small></div>'
+      + '<div class="kp"><span>오늘 출석</span><b style="color:#0B7A6B">' + rows.filter(function (x) { return x.att && (x.att.att_status === 'present' || x.att.att_status === 'late'); }).length + ' / ' + rows.length + '명</b><small>미확인 ' + rows.filter(function (x) { return !x.att || !x.att.att_status; }).length + '명 (자습 시작 시 자동 출석)</small></div>'
       + '<div class="kp"><span>답변 대기 질문</span><b style="color:#1b64da">' + qopen.length + '건</b><small>' + (qopen.length ? '가장 오래된 질문 ' + oldest + '분' : '대기 없음') + '</small></div></div>';
     o += LEGEND;
     if (!rows.length) return void (box.innerHTML = o + '<div class="empty">참여 학생이 없습니다.</div>');
@@ -809,7 +814,7 @@
       var st = x.online ? (STATE[x.cur_state] || STATE.focus) : ['자습 안 함', 'gr'], isW = x.online && (x.cur_state === 'distracted' || x.cur_state === 'drowsy');
       var tot = x.focus_sec_today + x.distracted_sec_today + x.drowsy_sec_today + x.away_sec_today, pc = tot ? Math.round(x.focus_sec_today * 100 / tot) : 0;
       return '<button class="lc' + (LV.sel === x.student_id ? ' on' : '') + (isW ? ' warn' : '') + '" onclick="SS.liveSel(\'' + x.student_id + '\')"><div class="row rowb"><b>' + esc(x.name) + ' <small style="color:#8b95a1;font-weight:600">' + esc(x.grade || '') + '</small></b><span class="chip ' + st[1] + '">' + st[0] + '</span></div>'
-        + '<div style="font-size:26px;font-weight:800;margin-top:6px">' + (tot ? pc + '%' : '-') + ' <span class="hint" style="font-weight:600">자세 유지율</span></div><div class="hint">오늘 순공 ' + fmtDur(x.focus_sec_today) + '</div>' + stripHTML(logs[x.student_id]) + '</button>';
+        + '<div style="font-size:26px;font-weight:800;margin-top:6px">' + (tot ? pc + '%' : '-') + ' <span class="hint" style="font-weight:600">자세 유지율</span></div><div class="hint">오늘 순공 ' + fmtDur(x.focus_sec_today) + '</div><div style="margin-top:4px">' + attChip(x.att && x.att.att_status, x.att && x.att.att_source) + '</div>' + stripHTML(logs[x.student_id]) + '</button>';
     }).join('') + '</div><div>';
     var sel = rows.filter(function (x) { return x.student_id === LV.sel; })[0];
     if (sel) {
@@ -822,6 +827,10 @@
       o += '<div class="card" style="margin-top:0"><div class="row rowb"><div class="h3">' + esc(sel.name) + ' <span class="hint">' + esc(sel.grade || '') + '</span></div><span class="chip ' + sst[1] + '">' + sst[0] + '</span></div>'
         + '<div style="margin-top:6px;font-size:13px;color:#4e5968">' + (!sel.online ? '지금은 자습 중이 아닙니다.' : sel.cur_state === 'focus' ? '학습 자세를 유지하고 있습니다.' : sel.cur_state === 'away' ? '자리 비움·휴식 상태입니다.' : (sel.cur_state === 'drowsy' ? '졸음이 의심됩니다' : '이탈이 의심됩니다') + (rs ? ' (' + rs + '분째)' : '') + '. 자리 확인이 필요할 수 있어요.') + '</div>'
         + '<div class="kg" style="grid-template-columns:repeat(3,1fr)"><div class="kp"><span>순공</span><b style="font-size:15px">' + fmtDur(sel.focus_sec_today) + '</b></div><div class="kp"><span>이탈·졸음 의심</span><b style="font-size:15px">' + fmtDur(sel.distracted_sec_today + sel.drowsy_sec_today) + '</b></div><div class="kp"><span>자리 비움</span><b style="font-size:15px">' + fmtDur(sel.away_sec_today) + '</b></div></div>'
+        + '<div class="card" style="margin:10px 0 0;padding:10px"><div class="row rowb"><div style="font-size:13px"><b>오늘 출석</b> ' + attChip(sel.att && sel.att.att_status, sel.att && sel.att.att_source) + (sel.att && sel.att.first_in_at ? ' <span class="hint">' + hm(sel.att.first_in_at) + ' 등원</span>' : '') + '</div></div>'
+        + '<div class="hint" style="margin-top:4px">자습 시작 시 자동 출석 처리됩니다. 직접 확인한 결과로 바꿀 수 있어요.</div>'
+        + (sel.att && (sel.att.class_present + sel.att.class_late + sel.att.class_absent + sel.att.class_early) ? '<div class="hint" style="margin-top:4px">오늘 수업 출석부: 출석 ' + sel.att.class_present + ' · 지각 ' + sel.att.class_late + ' · 조퇴 ' + sel.att.class_early + ' · 결석 ' + sel.att.class_absent + '</div>' : '')
+        + '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">' + [['present', '출석'], ['late', '지각'], ['early', '조퇴'], ['absent', '결석']].map(function (b) { return '<button class="btn sm' + (sel.att && sel.att.att_status === b[0] ? ' pri' : '') + '" onclick="SS.attSet(\'' + sel.student_id + '\',\'' + b[0] + '\')">' + b[1] + '</button>'; }).join('') + (sel.att && sel.att.att_status ? '<button class="btn sm" onclick="SS.attSet(\'' + sel.student_id + '\',null)">기록 취소</button>' : '') + '</div></div>'
         + selExtra + '<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'cheer\')">격려 메시지 보내기</button><button class="btn" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'check\')">자리 확인 요청</button>' + (sel.online ? '<button class="btn" onclick="SS.liveEnd(\'' + sel.student_id + '\')">⏹ 자습 타이머 종료</button>' : '') + '</div></div>';
     }
     var al = [];
@@ -879,6 +888,11 @@
       toast(status === 'published' ? '발송했어요' : '저장했어요'); render();
     },
     rpDel: async function () { if (!confirm('이 초안을 삭제할까요?')) return; var r = await sbc().rpc('ss_report_delete', { p_id: S.rp.open }); if (r.error) { fail(r); return; } S.rp.open = null; render(); },
+    attSet: async function (sid, st) {
+      var note = null; if (st === 'absent' || st === 'late' || st === 'early') { note = prompt('메모를 입력하세요 (선택, 비워도 됩니다)'); if (note === null) return; }
+      var r = await sbc().rpc('ss_att_set', { p_student: sid, p_status: st, p_date: null, p_note: note || null });
+      if (r.error) { fail(r, '출석을 저장하지 못했습니다.'); return; } toast(st ? '출석을 저장했어요' : '기록을 취소했어요'); paintLive();
+    },
     liveRefresh: function () { paintLive(); },
     liveSel: function (sid) { LV.sel = sid; paintLive(); },
     liveMsg: async function (sid, kind) {
@@ -1246,7 +1260,9 @@
       + '<div class="kp"><span>학습 자세 유지율</span><b style="color:#0B7A6B">' + (m.hold_pct == null ? '-' : m.hold_pct + '%') + '</b>' + ptDelta(m.hold_pct, pv.hold_pct) + '</div>'
       + '<div class="kp"><span>계획 달성률</span><b style="color:#1b64da">' + (p.rate == null ? '-' : p.rate + '%') + '</b>' + (p.total ? '<small>' + p.done + ' / ' + p.total + '개 완료</small>' : '<small>확정된 계획 없음</small>') + '</div>'
       + '<div class="kp"><span>질문</span><b>' + (q.total || 0) + '건</b><small>답변 ' + (q.answered || 0) + '건' + (q.avg_answer_min ? ' · 평균 ' + q.avg_answer_min + '분' : '') + '</small></div>'
-      + '<div class="kp"><span>자습 횟수</span><b>' + (m.sessions || 0) + '회</b></div></div>';
+      + '<div class="kp"><span>자습 횟수</span><b>' + (m.sessions || 0) + '회</b></div>'
+      + (m.att ? '<div class="kp"><span>관독 출석</span><b>' + ((m.att.ss_present || 0) + (m.att.ss_late || 0) + (m.att.ss_early || 0)) + '일</b><small>지각 ' + (m.att.ss_late || 0) + ' · 조퇴 ' + (m.att.ss_early || 0) + ' · 결석 ' + (m.att.ss_absent || 0) + '</small></div>'
+        + '<div class="kp"><span>수업 출석부</span><b>' + ((m.att.class_present || 0) + (m.att.class_late || 0) + (m.att.class_early || 0)) + '회</b><small>지각 ' + (m.att.class_late || 0) + ' · 조퇴 ' + (m.att.class_early || 0) + ' · 결석 ' + (m.att.class_absent || 0) + '</small></div>' : '') + '</div>';
     var useWeek = (m.days || 0) > 35, arr = useWeek ? (m.weekly || []) : (m.daily || []), mx = 1;
     arr.forEach(function (x) { if (x.f > mx) mx = x.f; });
     h += '<h4>' + (useWeek ? '주별' : '일별') + ' 순공 시간</h4><div class="bars">' + arr.map(function (x) { return '<div class="' + (x.f ? '' : 'z') + '" style="height:' + Math.max(2, Math.round(x.f * 100 / mx)) + '%" title="' + (x.d || x.w) + ' · ' + fmtDur(x.f) + '"></div>'; }).join('') + '</div>'
@@ -1356,6 +1372,7 @@
       var x = r.data || {}, st = x.online ? (STATE[x.cur_state] || STATE.focus) : ['자습 안 함', 'gr'], tot = (x.focus_sec || 0) + (x.distracted_sec || 0) + (x.drowsy_sec || 0) + (x.away_sec || 0), pc = tot ? Math.round(x.focus_sec * 100 / tot) : null;
       var logs = (x.strip || []);
       box.innerHTML = '<div class="row rowb"><div><div style="font-size:18px;font-weight:800">' + esc(x.name || stu.name || '') + ' <span class="hint">' + esc(x.grade || '') + '</span></div><div class="hint">' + hm(new Date()) + ' 기준 · 30초마다 자동 갱신</div></div><span class="chip ' + st[1] + '" style="font-size:13px">' + st[0] + '</span></div>'
+        + '<div style="margin-top:6px;font-size:13px">오늘 등원: ' + (ATTL[x.att_status] ? '<span class="chip ' + ATTL[x.att_status][1] + '">' + ATTL[x.att_status][0] + '</span>' + (x.att_in ? ' <span class="hint">' + hm(x.att_in) + '</span>' : '') : '<span class="chip gr">확인 전</span>') + '</div>'
         + (x.online ? '<div style="margin-top:6px;font-size:13px;color:#4e5968">지금 자습 ' + Math.round((x.session_sec || 0) / 60) + '분째입니다.</div>' : '<div style="margin-top:6px;font-size:13px;color:#4e5968">지금은 자습 중이 아니에요.</div>')
         + '<div class="kg"><div class="kp"><span>오늘 순공</span><b>' + fmtDur(x.focus_sec || 0) + '</b></div><div class="kp"><span>학습 자세 유지율</span><b style="color:#0B7A6B">' + (pc == null ? '-' : pc + '%') + '</b></div>'
         + '<div class="kp"><span>오늘 할 일</span><b>' + (x.task_total ? x.task_done + ' / ' + x.task_total : '-') + '</b><small>' + (x.task_total ? '완료 / 전체' : '예정된 학습 없음') + '</small></div>'
