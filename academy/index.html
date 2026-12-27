@@ -7608,10 +7608,21 @@ function _pickElectives(tg,sem,preset){
       +'<div style="font-size:16px;font-weight:800">고'+tg+' '+sem.charAt(2)+'학기 · 설계할 과목 선택</div>'
       +'<div style="font-size:12px;color:var(--ink-dim);margin:4px 0 8px">일반선택은 주요과목으로 기본 제시됩니다. 이 학기에 학생이 실제 이수하는 과목만 체크하고, 진로선택·융합선택은 필요한 과목을 추가로 선택하세요. 체크한 과목마다 탐구 1개가 만들어집니다(최대 '+_DESIGN_MAXC+'과목).</div>';
     Object.keys(_ELEC).forEach(function(k){ var e=_ELEC[k]; h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">'+k+'</b>'+grp('일반선택 (주요과목)',e.g)+grp('진로선택',e.c)+grp('융합선택',e.f)+'</div>'; });
+    var _known={}; Object.keys(_ELEC).forEach(function(k){ ['g','c','f'].forEach(function(t){ (_ELEC[k][t]||[]).forEach(function(n){_known[n]=1;}); }); });
+    var _extra=(preset||[]).filter(function(n){return n&&!_known[n];});
+    h+='<div style="border-top:1px solid var(--line,#eee);padding:8px 0"><b style="font-size:13px">직접 입력</b> <span style="font-size:11px;color:var(--ink-mute)">목록에 없는 과목(예: 학교 개설 특색 과목)을 입력해 추가하세요</span>'
+      +'<div id="de-extra" style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px">'+_extra.map(function(n){ return '<label style="font-size:12.5px;white-space:nowrap"><input type="checkbox" class="de-ck" value="'+esc(n)+'" checked> '+esc(n)+'</label>'; }).join('')+'</div>'
+      +'<div style="display:flex;gap:6px;margin-top:6px"><input id="de-custom" maxlength="20" placeholder="과목명 입력 후 추가 (예: 생명과학실험)" style="flex:1;padding:7px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font-size:13px"><button class="btn" id="de-add" type="button">추가</button></div></div>';
     h+='<div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid var(--line,#eee);padding-top:10px"><span id="de-cnt" style="font-size:12.5px;flex:1"></span><button class="btn" id="de-cancel">취소</button><button class="btn" id="de-ok" style="font-weight:800">이 과목으로 생성</button></div></div>';
     ov.innerHTML=h; document.body.appendChild(ov);
     function upd(){ var n=ov.querySelectorAll('.de-ck:checked').length; var c=ov.querySelector('#de-cnt'); c.textContent='선택 '+n+'과목'+(n>_DESIGN_MAXC?' · 최대 '+_DESIGN_MAXC+'과목까지 가능합니다':''); c.style.color=n>_DESIGN_MAXC?'var(--risk)':''; ov.querySelector('#de-ok').disabled=(n<1||n>_DESIGN_MAXC); }
     ov.addEventListener('change',upd); upd();
+    function addCustom(){ var inp=ov.querySelector('#de-custom'); var v=(inp.value||'').replace(/\s+/g,' ').trim(); if(!v)return; if(v.length>20){alert('과목명은 20자 이내로 입력하세요.');return;}
+      var dup=[].some.call(ov.querySelectorAll('.de-ck'),function(x){return x.value===v;});
+      if(dup){ [].forEach.call(ov.querySelectorAll('.de-ck'),function(x){ if(x.value===v)x.checked=true; }); inp.value=''; upd(); return; }
+      var lb=document.createElement('label'); lb.style.cssText='font-size:12.5px;white-space:nowrap'; var ck=document.createElement('input'); ck.type='checkbox'; ck.className='de-ck'; ck.value=v; ck.checked=true; lb.appendChild(ck); lb.appendChild(document.createTextNode(' '+v));
+      ov.querySelector('#de-extra').appendChild(lb); inp.value=''; upd(); }
+    ov.querySelector('#de-add').onclick=addCustom; ov.querySelector('#de-custom').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); addCustom(); } });
     ov.querySelector('#de-cancel').onclick=function(){ ov.remove(); resolve(null); };
     ov.querySelector('#de-ok').onclick=function(){ var a=[].map.call(ov.querySelectorAll('.de-ck:checked'),function(x){return x.value;}); ov.remove(); resolve(a); };
   });
