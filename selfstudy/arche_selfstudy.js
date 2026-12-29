@@ -435,7 +435,7 @@
       var k2 = S.cons[part.id] || {}, ready2 = k2.guardian && k2.student, wd = part.students.withdraw_date;
       o += '<div class="card" style="margin-top:0"><div class="row rowb"><div style="font-weight:800;font-size:16px">' + esc(part.students.name) + ' · ' + esc(part.students.grade || '') + '</div><div class="row">'
         + '<span class="chip ' + (k2.guardian ? 'ok' : 'no') + '">보호자 ' + (k2.guardian ? '동의' : '대기') + '</span><span class="chip ' + (k2.student ? 'ok' : 'no') + '">학생 ' + (k2.student ? '동의' : '대기') + '</span>'
-        + (isAdmin() ? '<button class="btn sm" onclick="SS.endPart(\'' + part.id + '\')">참여 종료</button>' : '') + '</div></div>'
+        + (isAdmin() ? '<button class="btn sm" onclick="SS.endPart(\'' + part.id + '\')">명단 제외(참여 종료)</button>' : '') + '</div></div>'
         + (!k2.guardian && !S.hasParent[part.student_id] ? '<div class="alert w">이 학생은 <b>학부모 계정이 없습니다.</b> 보호자 동의를 받으려면 학부모 계정을 먼저 만들어 주세요.</div>' : '')
         + (wd ? '<div class="alert w">퇴원일 ' + esc(wd) + ' · 권장 파기일 <b>' + purgeDate(wd) + '</b>' + (isAdmin() ? ' — 아래 [파기 관리]에서 직접 파기합니다.' : ' — 원장·매니저가 파기합니다. 필요한 자료는 그 전에 보관하세요.') + '</div>' : '') + '</div>';
       if (!ready2) o += '<div class="alert w">보호자·학생 동의가 모두 완료되어야 질문 기능이 열립니다.</div>';
@@ -570,7 +570,7 @@
     o += list.map(function (p) {
       var base = p.students.withdraw_date || p.ended_at, d = dday(base), due = d <= 0;
       return '<div class="row rowb" style="margin-top:8px;padding:8px 10px;border:1px solid #e5e8eb;border-radius:10px"><div><b>' + esc(p.students.name) + '</b> <span class="hint">' + (p.students.withdraw_date ? '퇴원 ' + esc(p.students.withdraw_date) : '참여종료 ' + esc(String(p.ended_at).slice(0, 10))) + ' · 권장 파기일 ' + purgeDate(String(base).slice(0, 10)) + '</span> '
-        + '<span class="chip ' + (due ? 'no' : 'gr') + '">' + (due ? '파기 시기 도래' : '권장일까지 ' + d + '일') + '</span></div><button class="btn sm" onclick="SS.purge(\'' + p.student_id + '\')">데이터 파기</button></div>';
+        + '<span class="chip ' + (due ? 'no' : 'gr') + '">' + (due ? '파기 시기 도래' : '권장일까지 ' + d + '일') + '</span></div><div class="row" style="gap:6px">' + (p.ended_at && !p.students.withdraw_date ? '<button class="btn sm" onclick="SS.rejoin(\'' + p.id + '\')">다시 참여</button>' : '') + '<button class="btn sm" onclick="SS.purge(\'' + p.student_id + '\')">데이터 파기</button></div></div>';
     }).join('') + '</div>';
     return o;
   }
@@ -831,7 +831,7 @@
         + '<div class="hint" style="margin-top:4px">자습 시작 시 자동 출석 처리됩니다. 직접 확인한 결과로 바꿀 수 있어요.</div>'
         + (sel.att && (sel.att.class_present + sel.att.class_late + sel.att.class_absent + sel.att.class_early) ? '<div class="hint" style="margin-top:4px">오늘 수업 출석부: 출석 ' + sel.att.class_present + ' · 지각 ' + sel.att.class_late + ' · 조퇴 ' + sel.att.class_early + ' · 결석 ' + sel.att.class_absent + '</div>' : '')
         + '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">' + [['present', '출석'], ['late', '지각'], ['early', '조퇴'], ['absent', '결석']].map(function (b) { return '<button class="btn sm' + (sel.att && sel.att.att_status === b[0] ? ' pri' : '') + '" onclick="SS.attSet(\'' + sel.student_id + '\',\'' + b[0] + '\')">' + b[1] + '</button>'; }).join('') + (sel.att && sel.att.att_status ? '<button class="btn sm" onclick="SS.attSet(\'' + sel.student_id + '\',null)">기록 취소</button>' : '') + '</div></div>'
-        + selExtra + '<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'cheer\')">격려 메시지 보내기</button><button class="btn" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'check\')">자리 확인 요청</button>' + (sel.online ? '<button class="btn" onclick="SS.liveEnd(\'' + sel.student_id + '\')">⏹ 자습 타이머 종료</button>' : '') + '</div></div>';
+        + selExtra + '<div class="row" style="margin-top:12px;gap:8px"><button class="btn pri" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'cheer\')">격려 메시지 보내기</button><button class="btn" onclick="SS.liveMsg(\'' + sel.student_id + '\',\'check\')">자리 확인 요청</button>' + (sel.online ? '<button class="btn" onclick="SS.liveEnd(\'' + sel.student_id + '\')">⏹ 자습 타이머 종료</button>' : '') + (isAdmin() ? '<button class="btn" style="margin-left:auto;color:#c0392b" onclick="SS.dropPart(\'' + sel.student_id + '\')">명단에서 제외</button>' : '') + '</div></div>';
     }
     var al = [];
     warn.forEach(function (x) { al.push({ t: new Date(), c: '#e0561f', m: esc(x.name) + ' — ' + (x.cur_state === 'drowsy' ? '졸음 의심 ' : '이탈 ') + Math.round(runSec(x) / 60) + '분째' }); });
@@ -1054,6 +1054,21 @@
       if (!confirm('이 질문을 종결할까요? 종결 후에는 대화를 이어갈 수 없습니다.')) return;
       var r = await sbc().from('selfstudy_questions').update({ status: 'closed' }).eq('id', id); if (r.error) { fail(r); return; } toast('종결했습니다'); render();
     },
+    /* 실시간 현황 화면에서 중도 이탈 학생을 명단에서 제외(참여 종료) — 기록은 보관, 파기 관리에서 별도 파기 */
+    dropPart: async function (sid) {
+      if (!isAdmin()) return;
+      var pr = await sbc().from('selfstudy_participants').select('id,students(name)').eq('student_id', sid).eq('active', true).limit(1); var p = pr.data && pr.data[0];
+      if (!p) { alert('이미 명단에서 제외된 학생입니다.'); render(); return; }
+      var nm = (p.students && p.students.name) || '이 학생';
+      if (!confirm(nm + ' 학생을 독학관리 명단에서 제외할까요?\n\n· 실시간 현황·질문 목록에서 빠지고, 학생은 독학관리를 쓸 수 없게 됩니다.\n· 질문·답변·학습 기록은 삭제되지 않고 보관됩니다. (삭제는 [파기 관리]에서)\n· 나중에 [+ 참여 학생 지정] 또는 [파기 관리]의 [다시 참여]로 되돌릴 수 있습니다.')) return;
+      var r = await sbc().from('selfstudy_participants').update({ active: false, ended_at: new Date().toISOString() }).eq('id', p.id); if (r.error) { fail(r); return; }
+      LV.sel = null; toast(nm + ' 학생을 명단에서 제외했습니다'); render();
+    },
+    rejoin: async function (id) {
+      if (!isAdmin()) return;
+      if (!confirm('이 학생을 독학관리 명단에 다시 포함할까요? (기존 동의 기록이 그대로 유지됩니다)')) return;
+      var r = await sbc().from('selfstudy_participants').update({ active: true, ended_at: null }).eq('id', id); if (r.error) { fail(r); return; } toast('다시 참여 학생으로 지정했습니다'); render();
+    },
     endPart: async function (id) {
       if (!confirm('참여를 종료할까요? 종료해도 데이터는 그대로 보관되며, [파기 관리]에서 시기를 보고 직접 파기합니다.')) return;
       var r = await sbc().from('selfstudy_participants').update({ active: false, ended_at: new Date().toISOString() }).eq('id', id); if (r.error) { fail(r); return; } toast('참여를 종료했습니다'); render();
@@ -1122,10 +1137,10 @@
   /* ----------------------------- 참여 학생 지정(원장·매니저) ----------------------------- */
   async function openAddPart() {
     // 어느 탭에서 열어도 동작하도록 참여자·감독자 후보를 필요할 때 직접 불러온다
-    { var pq = await sbc().from('selfstudy_participants').select('id,student_id'); if (!pq.error) S.parts = pq.data || []; else if (!S.parts) S.parts = []; }
+    { var pq = await sbc().from('selfstudy_participants').select('id,student_id,active,ended_at'); if (!pq.error) S.parts = pq.data || []; else if (!S.parts) S.parts = []; }
     var candErr = null;
     if (!S.cands || !S.cands.length) { var cq = await sbc().rpc('sp_mentor_candidates'); if (cq.error) candErr = cq.error; else S.cands = cq.data || []; if (!S.cands) S.cands = []; }
-    var have = {}; S.parts.forEach(function (p) { have[p.student_id] = 1; });
+    var have = {}; S.parts.forEach(function (p) { if (p.active !== false && !p.ended_at) have[p.student_id] = 1; });
     var r = await sbc().from('students').select('id,name,grade,school').eq('academy_id', window._acadId).is('withdraw_date', null).order('name').limit(2000);
     if (r.error) { fail(r); return; }
     var studs = (r.data || []).filter(function (s) { return !have[s.id]; }), picked = null;
