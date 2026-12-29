@@ -1081,11 +1081,50 @@
     addPart: function () { openAddPart(); }
   };
 
+  /* ----------------------------- 학생·학부모 계정 자동 발급 ----------------------------- */
+  async function callFn(name, body) {
+    var s = await sbc().auth.getSession(); var t = s && s.data && s.data.session ? s.data.session.access_token : '';
+    if (!t) throw new Error('로그인이 필요합니다.');
+    var url = (window.SB_URL || 'https://dvxepjctjazobrkjrkdw.supabase.co') + '/functions/v1/' + name;
+    var r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t }, body: JSON.stringify(body) });
+    return await r.json();
+  }
+  /* 학생 계정 → 학부모 계정 순으로 확인·발급(이미 있으면 기존 아이디만 반환) */
+  async function ensureAccounts(sid) {
+    var out = { stu: null, par: null, err: null };
+    try {
+      var d = await callFn('create-student', { student_id: sid });
+      if (d && d.need_code) { var c = prompt('학원 고유기호를 설정하세요 (영문/숫자, 예: PV). 이후 학생 아이디는 이 기호+번호로 자동 생성됩니다.'); if (c) d = await callFn('create-student', { student_id: sid, set_code: c.toUpperCase() }); }
+      if (!d || d.error || !d.login_id) { out.err = '학생 계정: ' + ((d && d.error) || '발급 실패'); return out; }
+      out.stu = { id: d.login_id, pw: d.existed ? null : (d.pw || '000000') };
+      var p = await callFn('create-parent', { student_id: sid });
+      if (!p || p.error || !p.login_id) { out.err = '학부모 계정: ' + ((p && p.error) || '발급 실패'); return out; }
+      out.par = { id: p.login_id, pw: p.existed ? null : (p.pw || '000000') };
+    } catch (e) { out.err = String((e && e.message) || e); }
+    return out;
+  }
+  function showAccounts(name, acc) {
+    var ov = document.createElement('div'); ov.className = 'ss-ov'; document.body.appendChild(ov);
+    function row(lab, a) { return '<tr><td style="padding:6px 8px;font-weight:700">' + lab + '</td><td style="padding:6px 8px">' + (a ? esc(a.id) : '-') + '</td><td style="padding:6px 8px">' + (a ? (a.pw ? esc(a.pw) : '기존 계정(변경했을 수 있음)') : '-') + '</td></tr>'; }
+    var ok = acc.stu && acc.par;
+    var txt = ok ? ('[목동비전교육 독학관리 로그인 안내]\n' + name + ' 학생\n· 학생 아이디: ' + acc.stu.id + (acc.stu.pw ? ' / 초기 비밀번호: ' + acc.stu.pw : '') + '\n· 학부모 아이디: ' + acc.par.id + (acc.par.pw ? ' / 초기 비밀번호: ' + acc.par.pw : '') + '\n\n로그인: arche.penta-view.com → 로그인 → 학원 → 학부모는 「재원생 부모」, 학생은 「재원생」 선택 후 위 아이디 입력\n첫 로그인 후 비밀번호를 변경해 주세요.') : '';
+    ov.innerHTML = '<div class="box ss"><h3>' + esc(name) + ' · 독학관리 지정 완료</h3>'
+      + (ok ? '<div class="hint" style="margin-bottom:6px">학생·학부모 로그인 아이디가 준비되었습니다. 아래 안내를 학부모님께 전달해 주세요.</div>'
+        + '<table style="width:100%;border-collapse:collapse;font-size:13px;margin:6px 0"><tr style="background:#eef1f6"><th style="text-align:left;padding:6px 8px">구분</th><th style="text-align:left;padding:6px 8px">아이디</th><th style="text-align:left;padding:6px 8px">초기 비밀번호</th></tr>' + row('학생', acc.stu) + row('학부모', acc.par) + '</table>'
+        + '<div class="hint">초기 비밀번호는 첫 로그인 후 변경하도록 안내됩니다. 로그인 방법: 아르케 메인 → 로그인 → 학원 → 재원생 부모 / 재원생</div>'
+        : '<div class="alert" style="color:#c0392b">참여 지정은 완료됐지만 계정 발급이 끝나지 않았습니다.<br>' + esc(acc.err || '') + '<br>[학생 관리]에서 학생 계정과 학부모 계정을 발급해 주세요.</div>')
+      + '<div class="row" style="justify-content:flex-end;margin-top:14px;gap:8px">' + (ok ? '<button class="btn" id="ss-cp">안내문 복사</button>' : '') + '<button class="btn pri" id="ss-cx">확인</button></div></div>';
+    ov.querySelector('#ss-cx').onclick = function () { ov.remove(); };
+    var cp = ov.querySelector('#ss-cp');
+    if (cp) cp.onclick = function () { var done = function () { toast('안내문을 복사했어요'); }; try { navigator.clipboard.writeText(txt).then(done, function () { window.prompt('복사해 사용하세요', txt); }); } catch (e) { window.prompt('복사해 사용하세요', txt); } };
+  }
+
   /* ----------------------------- 참여 학생 지정(원장·매니저) ----------------------------- */
   async function openAddPart() {
     // 어느 탭에서 열어도 동작하도록 참여자·감독자 후보를 필요할 때 직접 불러온다
     { var pq = await sbc().from('selfstudy_participants').select('id,student_id'); if (!pq.error) S.parts = pq.data || []; else if (!S.parts) S.parts = []; }
-    if (!S.cands) { var cq = await sbc().rpc('sp_mentor_candidates'); S.cands = cq.data || []; }
+    var candErr = null;
+    if (!S.cands || !S.cands.length) { var cq = await sbc().rpc('sp_mentor_candidates'); if (cq.error) candErr = cq.error; else S.cands = cq.data || []; if (!S.cands) S.cands = []; }
     var have = {}; S.parts.forEach(function (p) { have[p.student_id] = 1; });
     var r = await sbc().from('students').select('id,name,grade,school').eq('academy_id', window._acadId).is('withdraw_date', null).order('name').limit(2000);
     if (r.error) { fail(r); return; }
@@ -1093,9 +1132,13 @@
     var ov = document.createElement('div'); ov.className = 'ss-ov';
     function list(q) { q = (q || '').trim(); var a = studs.filter(function (s) { return !q || (s.name || '').indexOf(q) >= 0; }).slice(0, 200);
       return a.length ? a.map(function (s) { return '<div data-id="' + s.id + '" class="' + (picked === s.id ? 'on' : '') + '">' + esc(s.name) + ' <small style="color:#8b95a1">' + esc(s.grade || '') + (s.school ? ' · ' + esc(s.school) : '') + '</small></div>'; }).join('') : '<div style="cursor:default;color:#8b95a1">대상 학생이 없습니다.</div>'; }
-    ov.innerHTML = '<div class="box ss"><h3>독학관리 참여 학생 지정</h3><label>학생 선택</label><input type="text" id="ss-aq" placeholder="이름 검색"><div class="lst" id="ss-al">' + list('') + '</div>'
-      + '<label>담당 감독자</label><select id="ss-am">' + S.cands.map(function (c) { return '<option value="' + c.uid + '">' + esc(c.name) + '</option>'; }).join('') + '</select>'
-      + '<div class="alert">지정 후 <b>보호자(학부모 앱)와 학생이 각각 동의</b>해야 질문 기능이 열립니다.</div>'
+    ov.innerHTML = '<div class="box ss"><h3>독학관리 참여 학생 지정</h3>'
+      + '<div class="row" id="ss-mode" style="gap:6px;margin:4px 0 8px"><button class="btn pri" data-m="old" type="button">기존 학생 선택</button><button class="btn" data-m="new" type="button">신규 학생 등록</button></div>'
+      + '<div id="ss-old"><label>학생 선택</label><input type="text" id="ss-aq" placeholder="이름 검색"><div class="lst" id="ss-al">' + list('') + '</div></div>'
+      + '<div id="ss-new" style="display:none"><label>이름 (필수)</label><input type="text" id="ss-nn" placeholder="학생 이름"><label>학년</label><select id="ss-ng"><option value="">학년 선택</option><option>중1</option><option>중2</option><option>중3</option><option>고1</option><option>고2</option><option>고3</option><option>N수</option></select><label>학교 (선택)</label><input type="text" id="ss-ns" placeholder="예: 고촌고"><div class="hint">지역·성별 등 상세 정보는 [학생 관리]에서 나중에 입력할 수 있어요.</div></div>'
+      + '<label>담당 감독자</label><select id="ss-am">' + (S.cands.length ? '<option value="">감독자를 선택하세요</option>' + S.cands.map(function (c) { return '<option value="' + c.uid + '">' + esc(c.name) + (c.role === 'owner' ? ' (원장)' : '') + '</option>'; }).join('') : '<option value="">감독자 목록을 불러오지 못했습니다</option>') + '</select>'
+      + (S.cands.length ? '' : '<div class="hint" style="color:#c0392b">' + (candErr ? '불러오기 실패: ' + esc(candErr.message || candErr) + ' — ' : '') + '로그아웃 후 다시 로그인하고 새로고침(Ctrl+Shift+R)해 주세요.</div>')
+      + '<div class="alert">지정하면 <b>학생·학부모 로그인 아이디가 자동 생성</b>됩니다. 이후 <b>보호자(학부모 앱)와 학생이 각각 동의</b>해야 질문 기능이 열립니다.</div>'
       + '<div class="row" style="justify-content:flex-end;margin-top:14px;gap:8px"><button class="btn" id="ss-ax">취소</button><button class="btn pri" id="ss-ao">지정</button></div></div>';
     document.body.appendChild(ov);
     var close = function () { ov.remove(); };
@@ -1103,15 +1146,34 @@
     ov.querySelector('#ss-ax').onclick = close;
     ov.querySelector('#ss-aq').oninput = function () { ov.querySelector('#ss-al').innerHTML = list(this.value); };
     ov.querySelector('#ss-al').onclick = function (e) { var t = e.target.closest('[data-id]'); if (!t) return; picked = t.getAttribute('data-id'); ov.querySelector('#ss-al').innerHTML = list(ov.querySelector('#ss-aq').value); };
+    var mode = 'old';
+    ov.querySelector('#ss-mode').onclick = function (e) { var t = e.target.closest('[data-m]'); if (!t) return; mode = t.getAttribute('data-m');
+      [].forEach.call(ov.querySelectorAll('#ss-mode [data-m]'), function (x) { x.classList.toggle('pri', x.getAttribute('data-m') === mode); });
+      ov.querySelector('#ss-old').style.display = mode === 'old' ? '' : 'none'; ov.querySelector('#ss-new').style.display = mode === 'new' ? '' : 'none'; };
     ov.querySelector('#ss-ao').onclick = async function () {
-      if (!picked) { alert('학생을 선택해 주세요.'); return; }
+      var btn = this, newName = '';
+      if (mode === 'new') { newName = (ov.querySelector('#ss-nn').value || '').replace(/\s+/g, ' ').trim(); if (!newName) { alert('신규 학생의 이름을 입력해 주세요.'); return; }
+        var same = (r.data || []).filter(function (s) { return (s.name || '') === newName; });
+        if (same.length && !confirm('같은 이름의 학생(' + same.length + '명)이 이미 등록되어 있습니다.\n그래도 새 학생으로 등록할까요?\n(이미 있는 학생이면 [기존 학생 선택]에서 지정해 주세요)')) return; }
+      else if (!picked) { alert('학생을 선택해 주세요.'); return; }
       var sup = ov.querySelector('#ss-am').value; if (!sup) { alert('담당 감독자를 선택해 주세요.'); return; }
-      var uid = await myUid();
-      var ex = await sbc().from('selfstudy_participants').select('id').eq('student_id', picked).limit(1), rr;
+      btn.disabled = true; btn.textContent = '처리 중…';
+      var uid = await myUid(), sid = picked;
+      if (mode === 'new') {
+        var srow = { academy_id: window._acadId, name: newName, grade: ov.querySelector('#ss-ng').value || null, school: (ov.querySelector('#ss-ns').value || '').trim() || null };
+        if (window._myUid) srow.consultant_uid = window._myUid;
+        var ns = await sbc().from('students').insert(srow).select('id').single();
+        if (ns.error || !ns.data) { btn.disabled = false; btn.textContent = '지정'; fail(ns); return; }
+        sid = ns.data.id;
+      }
+      var ex = await sbc().from('selfstudy_participants').select('id').eq('student_id', sid).limit(1), rr;
       if (ex.data && ex.data[0]) rr = await sbc().from('selfstudy_participants').update({ active: true, ended_at: null, supervisor_uid: sup }).eq('id', ex.data[0].id);
-      else rr = await sbc().from('selfstudy_participants').insert({ academy_id: window._acadId, student_id: picked, supervisor_uid: sup, created_by: uid });
-      if (rr.error) { fail(rr); return; }
-      close(); toast('참여 학생으로 지정했어요. 동의 절차를 안내해 주세요.'); render();
+      else rr = await sbc().from('selfstudy_participants').insert({ academy_id: window._acadId, student_id: sid, supervisor_uid: sup, created_by: uid });
+      if (rr.error) { btn.disabled = false; btn.textContent = '지정'; fail(rr); return; }
+      btn.textContent = '아이디 생성 중…';
+      var acc = await ensureAccounts(sid);
+      var nm = newName || ((r.data || []).filter(function (s) { return s.id === sid; })[0] || {}).name || '학생';
+      close(); showAccounts(nm, acc); render();
     };
   }
 
